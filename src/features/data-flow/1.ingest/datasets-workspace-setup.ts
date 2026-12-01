@@ -2,6 +2,7 @@ import { ensureReadPermission, loadDatasetsDirectory } from '~/features/data-flo
 import { clearDatasetsRegistry, activeDatasetFolderNameStore } from '~/stores/datasets-registry'
 import { clearDatasetsWorkspace, setDatasetsWorkspaceFolderName } from '~/stores/datasets-workspace'
 import { pickerErrorStore } from '~/stores/ui'
+import { withActivity } from '~/stores/app-activity'
 import { rememberDefaultDatasetSelection } from './ensure-default-dataset-open'
 import { loadWorkspaceSpeciesLists } from './load-workspace-species-lists'
 import { scanDatasetsFolder, type ScanDatasetsFolderOptions } from './scan-datasets-folder'
@@ -60,7 +61,7 @@ export async function finishDatasetsWorkspaceSetup(
         return { ok: false as const, error }
       },
     ),
-    loadWorkspaceSpeciesLists().catch((error) => {
+    withActivity('Loading species lists', () => loadWorkspaceSpeciesLists()).catch((error) => {
       console.warn('🌀 datasetsWorkspaceSetup: species lists failed', error)
       return 0
     }),

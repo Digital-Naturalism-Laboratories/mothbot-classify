@@ -91,8 +91,9 @@ describe('a project with its own _processed folder', () => {
       '_processed/DesertHouse/Cactus/2026-08-11/a_botdetection.json': '{}',
     })
     const result = await discoverDatasetFoldersUnderRoot(root)
-    expect(result.packages).toEqual([])
-    expect(result.toCombine?.map((c) => [c.folderName, c.packagePath])).toEqual([['Tucson', '_processed']])
+    // Until someone chooses to combine, each folder's records still open on their own.
+    expect(result.packages.map((p) => [p.folderName, p.packagePath])).toEqual([['DesertHouse', '_processed/DesertHouse']])
+    expect(result.toCombine?.map((c) => [c.folderName, c.packagePath, c.folders])).toEqual([['Tucson', '_processed', ['DesertHouse']]])
 
     const parent = createDirectoryHandle('MB Projects', {
       'Tucson/_processed/DesertHouse/dataset.json': MANIFEST,

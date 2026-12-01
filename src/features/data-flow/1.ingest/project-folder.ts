@@ -88,6 +88,8 @@ export type ProjectToCombine = {
   processed: FileSystemDirectoryHandleLike
   /** Where the combined package will be, relative to the picked folder. */
   packagePath: string
+  /** The folders inside `_processed` that hold their own records. */
+  folders: string[]
 }
 
 async function hasDetections(processed: FileSystemDirectoryHandleLike) {
@@ -121,8 +123,12 @@ export async function detectProjectAtRoot(root: FileSystemDirectoryHandleLike): 
   if (processed) {
     // Folders with their own records inside _processed (an older setup, or projects
     // just merged into this one): combine first, even when the project has records.
-    if ((await findSubPackages(processed)).length) {
-      return { kind: 'combine', combine: { folderName: displayName, processed, packagePath: PROCESSED_DIR_NAME } }
+    const subs = await findSubPackages(processed)
+    if (subs.length) {
+      return {
+        kind: 'combine',
+        combine: { folderName: displayName, processed, packagePath: PROCESSED_DIR_NAME, folders: subs.map((s) => s.folder) },
+      }
     }
     const manifest = await readDatasetManifestSummary(processed)
     if (manifest.hasManifest) {
@@ -132,8 +138,12 @@ export async function detectProjectAtRoot(root: FileSystemDirectoryHandleLike): 
       }
     }
   }
-  if (isProcessedFolder && (await findSubPackages(root)).length) {
-    return { kind: 'combine', combine: { folderName: displayName, processed: root, packagePath: '' } }
+  const rootSubs = isProcessedFolder ? await findSubPackages(root) : []
+  if (rootSubs.length) {
+    return {
+      kind: 'combine',
+      combine: { folderName: displayName, processed: root, packagePath: '', folders: rootSubs.map((s) => s.folder) },
+    }
   }
 
   // Without a marker, a _processed folder makes a project when it holds Mothbot results
@@ -176,7 +186,8 @@ export async function detectChildProject(
   const processed = await getChildDirectory(child, PROCESSED_DIR_NAME)
   if (!processed) return null
   const packagePath = `${folderName}/${PROCESSED_DIR_NAME}`
-  if ((await findSubPackages(processed)).length) return { combine: { folderName, processed, packagePath } }
+  const subs = await findSubPackages(processed)
+  if (subs.length) return { combine: { folderName, processed, packagePath, folders: subs.map((s) => s.folder) } }
   const manifest = await readDatasetManifestSummary(processed)
   if (manifest.hasManifest) {
     return { entry: { folderName, datasetId: manifest.datasetId, hasManifest: true, packagePath } }

@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { isCombiningProjectsStore } from './combine-projects'
 import { requireDatasetsFolderHandle } from './datasets-folder-handle'
 import { openMothboxNextPackageFromHandle } from './open-mothbox-next-package'
 import { datasetsRegistryStore } from '~/stores/datasets-registry'
@@ -14,6 +15,11 @@ export async function openDatasetByFolderName(params: {
   showSuccessToast?: boolean
 }): Promise<boolean> {
   const { folderName, showSuccessToast } = params
+  // Edits made while records are being combined would land in files the combine removes.
+  if (isCombiningProjectsStore.get()) {
+    toast.info('Combining records', { description: `Open ${folderName} once combining has finished.` })
+    return false
+  }
   const root = (await requireDatasetsFolderHandle({ mode: 'read' })) as DirectoryHandleWithIter | null
   if (!root) {
     toast.error('Projects folder is not set.')

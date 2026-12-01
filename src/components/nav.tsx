@@ -13,6 +13,8 @@ import {
   useAppLoading,
 } from '~/features/data-flow/1.ingest/files-queries'
 import { cancelDatasetAutoLoad } from '~/features/data-flow/1.ingest/dataset-auto-load'
+import { AppActivityLine } from '~/components/app-activity-panel'
+import { appActivitiesStore } from '~/stores/app-activity'
 import { isDirectoryPickerAvailable, pickDirectoryHandle } from '~/features/data-flow/1.ingest/directory-picker'
 import { datasetsWorkspaceStore } from '~/stores/datasets-workspace'
 import { Loader } from '~/components/atomic/Loader'
@@ -101,6 +103,8 @@ export function Nav() {
   // the background warm phase (not covered by getFolderStatusMessage).
   const loadingDatasetMessage = folderStatus ?? (isWarmingDataset ? '🌀 Opening previous project…' : null)
   const canStopAutoLoad = restoreQuery.isLoading || isWarmingDataset
+  // Named steps (scanning, combining records…) replace the generic message when reported.
+  const activities = useStore(appActivitiesStore)
 
   return (
     <header className='border-b bg-white'>
@@ -143,7 +147,9 @@ export function Nav() {
           ) : null}
         </div>
 
-        {loadingDatasetMessage ? (
+        {activities.length ? (
+          <AppActivityLine />
+        ) : loadingDatasetMessage ? (
           <div className='flex min-w-0 items-center gap-8 text-12 text-neutral-600' aria-live='polite' aria-busy>
             <Loader size={14} className='inline-block shrink-0' />
             <span className='truncate whitespace-nowrap'>{loadingDatasetMessage}</span>

@@ -20,11 +20,16 @@ export type DiscoverDatasetFoldersResult = {
   pendingMigration: PendingDatasetMigration[]
   /** The picked folder is a project that Mothbot Process hasn't processed yet. */
   unprocessedProjectName?: string
-  /** Projects whose records are still one package per folder; combined when scanned. */
+  /**
+   * Projects whose records are still one package per folder. Classify asks before
+   * combining them; until then a picked project's folders are listed as before.
+   */
   toCombine?: ProjectToCombine[]
 }
 
-export async function discoverDatasetFolders(): Promise<DiscoverDatasetFoldersResult> {
+export type DiscoverProgress = (progress: { message: string; done?: number; total?: number }) => void
+
+export async function discoverDatasetFolders(options?: { onProgress?: DiscoverProgress }): Promise<DiscoverDatasetFoldersResult> {
   const handle = (await requireDatasetsFolderHandle({ mode: 'read', notifyOnDenied: false })) as
     | DirectoryHandleWithIter
     | null
@@ -32,12 +37,14 @@ export async function discoverDatasetFolders(): Promise<DiscoverDatasetFoldersRe
     return { packages: [], pendingMigration: [] }
   }
 
-  return discoverDatasetFoldersUnderRoot(handle)
+  return discoverDatasetFoldersUnderRoot(handle, options)
 }
 
 export async function discoverDatasetFoldersUnderRoot(
   datasetsRoot: DirectoryHandleWithIter,
+  options?: { onProgress?: DiscoverProgress },
 ): Promise<DiscoverDatasetFoldersResult> {
+  const onProgress = options?.onProgress
   const packages: DatasetRegistryEntry[] = []
   const pendingMigration: PendingDatasetMigration[] = []
 
@@ -47,12 +54,26 @@ export async function discoverDatasetFoldersUnderRoot(
 
   // The picked folder may itself be one project (or a project's _processed):
   // open straight into it rather than listing its deployment folders.
+  onProgress?.({ message: `Checking whether ${(datasetsRoot as { name?: string }).name ?? 'the folder'} is a project` })
   const rootProject = await detectProjectAtRoot(datasetsRoot)
   if (rootProject?.kind === 'package') return { packages: [rootProject.entry], pendingMigration }
   if (rootProject?.kind === 'pending') return { packages, pendingMigration: [rootProject.pending] }
   if (rootProject?.kind === 'not-processed') return { packages, pendingMigration, unprocessedProjectName: rootProject.projectName }
-  if (rootProject?.kind === 'combine') return { packages, pendingMigration, toCombine: [rootProject.combine] }
   const toCombine: ProjectToCombine[] = []
+  if (rootProject?.kind === 'combine') {
+    // Not combined yet: list its folders' records as before (below), plus any records
+    // the project already has at the top.
+    toCombine.push(rootProject.combine)
+    const topManifest = await readDatasetManifestSummary(rootProject.combine.processed)
+    if (topManifest.hasManifest) {
+      packages.push({
+        folderName: rootProject.combine.folderName,
+        datasetId: topManifest.datasetId,
+        hasManifest: true,
+        packagePath: rootProject.combine.packagePath,
+      })
+    }
+  }
 
   const childCandidates: Array<{ directory: DirectoryHandleWithIter; folderName: string }> = []
   let rootHasMetadataFiles = false
@@ -85,67 +106,77 @@ export async function discoverDatasetFoldersUnderRoot(
     processedRoot = null
   }
 
+  let checked = 0
+  const reportChecked = (folderName: string) =>
+    onProgress?.({ message: `Checked ${folderName}`, done: ++checked, total: childCandidates.length })
+  onProgress?.({ message: 'Checking folders', done: 0, total: childCandidates.length })
   const classified = await Promise.all(
-    childCandidates.map(async ({ directory, folderName }) => {
-      const manifestInfo = await readDatasetManifestSummary(directory)
-      if (manifestInfo.hasManifest) {
+    childCandidates.map(async (candidate) => {
+      const result = await classifyChild(candidate)
+      reportChecked(candidate.folderName)
+      return result
+    }),
+  )
+
+  async function classifyChild({ directory, folderName }: { directory: DirectoryHandleWithIter; folderName: string }) {
+    const manifestInfo = await readDatasetManifestSummary(directory)
+    if (manifestInfo.hasManifest) {
+      return {
+        package: {
+          folderName,
+          datasetId: manifestInfo.datasetId,
+          hasManifest: true as const,
+        },
+        pending: null,
+      }
+    }
+
+    let processedMirrorHandle: DirectoryHandleWithIter | null = null
+    if (processedRoot) {
+      try {
+        processedMirrorHandle = (await processedRoot.getDirectoryHandle?.(folderName, { create: false })) as
+          | DirectoryHandleWithIter
+          | null
+      } catch {
+        processedMirrorHandle = null
+      }
+    }
+
+    // The package may already be set up on the mirror side (e.g.
+    // _processed/night5_6/dataset.json), even though the source folder
+    // itself (night5_6) has no manifest. Check there before treating this
+    // as a folder that still needs migration.
+    if (processedMirrorHandle) {
+      const mirrorManifestInfo = await readDatasetManifestSummary(processedMirrorHandle)
+      if (mirrorManifestInfo.hasManifest) {
         return {
           package: {
             folderName,
-            datasetId: manifestInfo.datasetId,
+            datasetId: mirrorManifestInfo.datasetId,
             hasManifest: true as const,
+            packagePath: `_processed/${folderName}`,
           },
           pending: null,
         }
       }
+    }
 
-      let processedMirrorHandle: DirectoryHandleWithIter | null = null
-      if (processedRoot) {
-        try {
-          processedMirrorHandle = (await processedRoot.getDirectoryHandle?.(folderName, { create: false })) as
-            | DirectoryHandleWithIter
-            | null
-        } catch {
-          processedMirrorHandle = null
-        }
-      }
-
-      // The package may already be set up on the mirror side (e.g.
-      // _processed/night5_6/dataset.json), even though the source folder
-      // itself (night5_6) has no manifest. Check there before treating this
-      // as a folder that still needs migration.
-      if (processedMirrorHandle) {
-        const mirrorManifestInfo = await readDatasetManifestSummary(processedMirrorHandle)
-        if (mirrorManifestInfo.hasManifest) {
-          return {
-            package: {
-              folderName,
-              datasetId: mirrorManifestInfo.datasetId,
-              hasManifest: true as const,
-              packagePath: `_processed/${folderName}`,
-            },
-            pending: null,
-          }
-        }
-      }
-
-      // A project that keeps its own _processed folder (current Mothbot Process).
-      const ownProject = await detectChildProject(directory, folderName)
-      if (ownProject?.entry) return { package: ownProject.entry, pending: null }
-      if (ownProject?.pending) return { package: null, pending: ownProject.pending }
-      if (ownProject?.combine) {
-        toCombine.push(ownProject.combine)
-        return { package: null, pending: null }
-      }
-
-      const kind = await classifyDatasetFolder({ directory, folderName, processedMirrorHandle, rootHasMetadataFiles })
-      if (kind !== 'package' && kind !== 'skip') {
-        return { package: null, pending: { folderName, kind, processedMirrorHandle } }
-      }
-
+    // A project that keeps its own _processed folder (current Mothbot Process).
+    const ownProject = await detectChildProject(directory, folderName)
+    if (ownProject?.entry) return { package: ownProject.entry, pending: null }
+    if (ownProject?.pending) return { package: null, pending: ownProject.pending }
+    if (ownProject?.combine) {
+      toCombine.push(ownProject.combine)
       return { package: null, pending: null }
-    }),
-  )
+    }
+
+    const kind = await classifyDatasetFolder({ directory, folderName, processedMirrorHandle, rootHasMetadataFiles })
+    if (kind !== 'package' && kind !== 'skip') {
+      return { package: null, pending: { folderName, kind, processedMirrorHandle } }
+    }
+
+    return { package: null, pending: null }
+  }
 
   for (const item of classified) {
     if (item.package) packages.push(item.package)
