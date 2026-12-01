@@ -61,7 +61,7 @@ export async function finishDatasetsWorkspaceSetup(
         return { ok: false as const, error }
       },
     ),
-    withActivity('Loading species lists', () => loadWorkspaceSpeciesLists()).catch((error) => {
+    withActivity('Loading taxa lists', () => loadWorkspaceSpeciesLists()).catch((error) => {
       console.warn('🌀 datasetsWorkspaceSetup: species lists failed', error)
       return 0
     }),
