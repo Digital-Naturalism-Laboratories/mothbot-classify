@@ -81,23 +81,44 @@ function ndjsonLines(text: string | undefined): string[] {
   return lines
 }
 
-function parseRows(text: string | undefined): Row[] {
-  const rows: Row[] = []
-  for (const line of ndjsonLines(text)) {
+/** The rows of an NDJSON text, one at a time, so a big file is never all objects at once. */
+function* parseRows(text: string | undefined): Generator<Row> {
+  if (!text) return
+  for (let start = 0; start < text.length; ) {
+    const end = text.indexOf('\n', start)
+    const line = text.slice(start, end === -1 ? text.length : end)
+    start = end === -1 ? text.length : end + 1
+    if (!line.trim()) continue
+    let value: unknown
     try {
-      const value = JSON.parse(line)
-      if (value && typeof value === 'object' && !Array.isArray(value)) rows.push(value as Row)
+      value = JSON.parse(line)
     } catch {
-      // A damaged line in a record file is skipped, as the package readers do.
+      continue // A damaged line in a record file is skipped, as the package readers do.
     }
+    if (value && typeof value === 'object' && !Array.isArray(value)) yield value as Row
   }
-  return rows
 }
 
 function withFolder(folder: string, path: unknown): unknown {
   if (!folder || typeof path !== 'string' || !path) return path
   if (/^[a-z]+:\/\//i.test(path) || path.startsWith('/')) return path
   return `${folder}/${path.replace(/^\.\//, '')}`
+}
+
+/**
+ * True when *text* is already exactly `joinText(ndjsonLines(text))`: it ends with a
+ * newline and has no blank or whitespace-only lines.
+ */
+function isTidyNdjson(text: string): boolean {
+  if (!text) return true
+  if (!text.endsWith('\n')) return false
+  return !/(^|\n)[^\S\n]*\n/.test(text)
+}
+
+function countLines(tidyText: string): number {
+  let count = 0
+  for (let i = tidyText.indexOf('\n'); i !== -1; i = tidyText.indexOf('\n', i + 1)) count++
+  return count
 }
 
 function joinText(lines: string[]): string {
@@ -129,6 +150,8 @@ export function combineProjectRecords(params: {
   const cameraDaysById = new Map<string, Row>()
   const sessionLines: string[] = []
   const copied = new Map<string, string[]>()
+  /** Whole tidy texts for copied-as-is files, after any lines in `copied` for the same path. */
+  const copiedText = new Map<string, string[]>()
   const seenPatchIds = new Map<string, string>()
   const sessionOwners = new Map<string, number>() // session id → which package it came from
   const deploymentChanges: CombinedProjectRecords['summary']['deployments'] = []
@@ -149,10 +172,35 @@ export function combineProjectRecords(params: {
       sourceLines.push(packageRowLine(row, style))
     }
 
+    // Sessions keep their ids unless another folder already used the same one. They are
+    // read before patches, so each patch can be renamed and written out as it is read;
+    // their deployment ids are renamed once the patches have named the deployments.
+    const sessionRename = new Map<string, string>()
+    const sessionRows: Row[] = []
+    for (const raw of parseRows(files[SESSIONS])) {
+      const session = { ...raw }
+      const id = String(session.sessionID ?? '')
+      if (id && sessionOwners.has(id) && sessionOwners.get(id) !== index) {
+        const renamed = `${folder || 'project'}${DEPLOYMENT_PATH_SEPARATOR}${id}`
+        sessionRename.set(id, renamed)
+        session.sessionID = renamed
+        if (Array.isArray(session.captureWindows)) {
+          session.captureWindows = session.captureWindows.map((window: Row) => {
+            const windowId = String(window?.captureWindowID ?? '')
+            if (!windowId) return window
+            const renamedWindow = `${folder || 'project'}${DEPLOYMENT_PATH_SEPARATOR}${windowId}`
+            sessionRename.set(windowId, renamedWindow)
+            return { ...window, captureWindowID: renamedWindow }
+          })
+        }
+      }
+      if (id) sessionOwners.set(String(session.sessionID), index)
+      sessionRows.push(session)
+    }
+
     const deploymentMap = new Map<string, string>()
     const siteByDeployment = new Map<string, string>()
     const cameraDayMap = new Map<string, string>()
-    const patchRows: Row[] = []
     for (const raw of parseRows(files[PATCHES])) {
       const row = fromFileKeys<Row>(raw)
       const patchId = String(row.patch_id ?? '')
@@ -172,7 +220,11 @@ export function combineProjectRecords(params: {
       siteByDeployment.set(context.deploymentId, context.siteId)
       row.deployment_id = context.deploymentId
       row.camera_day_id = context.cameraDayId
-      patchRows.push(row)
+      if (typeof row.session_id === 'string' && sessionRename.has(row.session_id)) row.session_id = sessionRename.get(row.session_id)
+      if (typeof row.capture_window_id === 'string' && sessionRename.has(row.capture_window_id)) {
+        row.capture_window_id = sessionRename.get(row.capture_window_id)
+      }
+      patchLines.push(packageRowLine(row, style))
     }
     for (const [from, to] of deploymentMap) deploymentChanges.push({ folder, from, to })
     const newDeploymentId = (old: unknown) => {
@@ -180,36 +232,9 @@ export function combineProjectRecords(params: {
       return deploymentMap.get(id) ?? (id && folder ? `${folder}${DEPLOYMENT_PATH_SEPARATOR}${id}` : id)
     }
 
-    // Sessions keep their ids unless another folder already used the same one.
-    const sessionRename = new Map<string, string>()
-    for (const raw of parseRows(files[SESSIONS])) {
-      const session = { ...raw }
-      const id = String(session.sessionID ?? '')
-      if (id && sessionOwners.has(id) && sessionOwners.get(id) !== index) {
-        const renamed = `${folder || 'project'}${DEPLOYMENT_PATH_SEPARATOR}${id}`
-        sessionRename.set(id, renamed)
-        session.sessionID = renamed
-        if (Array.isArray(session.captureWindows)) {
-          session.captureWindows = session.captureWindows.map((window: Row) => {
-            const windowId = String(window?.captureWindowID ?? '')
-            if (!windowId) return window
-            const renamedWindow = `${folder || 'project'}${DEPLOYMENT_PATH_SEPARATOR}${windowId}`
-            sessionRename.set(windowId, renamedWindow)
-            return { ...window, captureWindowID: renamedWindow }
-          })
-        }
-      }
-      if (id) sessionOwners.set(String(session.sessionID), index)
+    for (const session of sessionRows) {
       if (session.deploymentID !== undefined) session.deploymentID = newDeploymentId(session.deploymentID)
       sessionLines.push(JSON.stringify(session))
-    }
-
-    for (const row of patchRows) {
-      if (typeof row.session_id === 'string' && sessionRename.has(row.session_id)) row.session_id = sessionRename.get(row.session_id)
-      if (typeof row.capture_window_id === 'string' && sessionRename.has(row.capture_window_id)) {
-        row.capture_window_id = sessionRename.get(row.capture_window_id)
-      }
-      patchLines.push(packageRowLine(row, style))
     }
 
     for (const raw of parseRows(files[DEPLOYMENTS])) {
@@ -233,12 +258,30 @@ export function combineProjectRecords(params: {
     for (const [path, text] of Object.entries(files)) {
       if ([PATCHES, PATCH_SOURCES, DEPLOYMENTS, CAMERA_DAYS, SESSIONS].includes(path)) continue
       if (!path.endsWith('.ndjson')) continue
-      const lines = ndjsonLines(convert && !ALWAYS_CAMEL.has(path) ? convertNdjsonTextToCamelCase(text) : text)
+      const copiedAsIs = path.startsWith('03_classifications/') || COPIED_AS_IS.has(path)
+      const needsConverting = convert && !ALWAYS_CAMEL.has(path)
+      // The biggest files (every classification) pass through as whole text when they
+      // are already tidy, rather than being split into lines and joined again: on a big
+      // project that's gigabytes of short-lived strings.
+      if (copiedAsIs && !needsConverting && isTidyNdjson(text)) {
+        if (path.startsWith('03_classifications/')) {
+          classificationLines[path] = (classificationLines[path] ?? 0) + countLines(text)
+        }
+        copiedText.set(path, [...(copiedText.get(path) ?? []), text])
+        continue
+      }
+      const lines = ndjsonLines(needsConverting ? convertNdjsonTextToCamelCase(text) : text)
       if (path.startsWith('03_classifications/')) {
         classificationLines[path] = (classificationLines[path] ?? 0) + lines.length
       }
       const target = copied.get(path) ?? []
-      if (path.startsWith('03_classifications/') || COPIED_AS_IS.has(path)) {
+      if (copiedAsIs) {
+        // Keep earlier whole-text parts ahead of these lines, in folder order.
+        const parts = copiedText.get(path)
+        if (parts) {
+          copiedText.delete(path)
+          for (const part of parts) for (const line of ndjsonLines(part)) target.push(line)
+        }
         for (const line of lines) target.push(line)
       } else {
         // Lists shared across the project (morpho links, Non-Target categories, device
@@ -262,6 +305,7 @@ export function combineProjectRecords(params: {
   }
   if (sessionLines.length) files[SESSIONS] = joinText(sessionLines)
   for (const [path, lines] of copied) files[path] = joinText(lines)
+  for (const [path, parts] of copiedText) files[path] = (files[path] ?? '') + parts.join('')
 
   // The project's dataset.json: its own when it had one, else the first folder's;
   // named after the project.

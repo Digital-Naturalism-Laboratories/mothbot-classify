@@ -7,12 +7,12 @@
  */
 import { atom } from 'nanostores'
 import { toast } from 'sonner'
-import { beginActivity } from '~/stores/app-activity'
+import { beginActivity, type ActivityHandle } from '~/stores/app-activity'
 import { activeDatasetFolderNameStore, setActiveDatasetFolderName } from '~/stores/datasets-registry'
 import { resetAllEntityStores } from '~/stores/entities'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { invalidatePackageSessionCache } from '~/features/data-flow/3.persist/package-session-cache'
-import { combineProjectPackages, STOPPABLE_COMBINE_STEPS } from './combine-project-packages'
+import { combineProjectPackages, finishInterruptedCombine, STOPPABLE_COMBINE_STEPS } from './combine-project-packages'
 import type { ProjectToCombine } from './project-folder'
 
 export const projectsToCombineStore = atom<ProjectToCombine[]>([])
@@ -20,7 +20,11 @@ export const isCombiningProjectsStore = atom(false)
 
 const COMBINE_TOAST_ID = 'combine-project-records'
 
-/** Combines each project in turn. Returns true when at least one was combined. */
+/**
+ * Combines each project in turn. Returns true when anything on disk changed (a project
+ * was combined, or one failed part way through writing), so the folder is scanned again;
+ * that scan also puts a part-written project back as it was.
+ */
 export async function combineProjects(projects: ProjectToCombine[]): Promise<boolean> {
   if (isCombiningProjectsStore.get()) return false
   isCombiningProjectsStore.set(true)
@@ -73,8 +77,9 @@ export async function combineProjects(projects: ProjectToCombine[]): Promise<boo
           })
         }
       } catch (err) {
+        const failedWhileWriting = writing
         writing = false
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted && !failedWhileWriting) {
           toast.info(`Stopped combining ${project.folderName}`, {
             id: COMBINE_TOAST_ID,
             duration: 10000,
@@ -83,10 +88,21 @@ export async function combineProjects(projects: ProjectToCombine[]): Promise<boo
           break
         }
         console.log('🚨 combineProjects: failed', { project: project.folderName, err })
+        // Chrome can't hold one piece of text over ~512 MB; past about 800k patches a
+        // combined record file would be bigger than that.
+        const tooBig = err instanceof RangeError && /string length/i.test(err.message)
+        const reason = tooBig
+          ? 'Its folders are too big to combine into one set of records in the browser (one record file would be over 500 MB). They keep opening on their own.'
+          : err instanceof Error
+            ? err.message
+            : String(err)
+        if (failedWhileWriting) combinedAny = true // the rescan puts the part-written files back
         toast.error(`Couldn't combine ${project.folderName}`, {
           id: COMBINE_TOAST_ID,
           duration: 15000,
-          description: `${err instanceof Error ? err.message : String(err)} Its records were not changed.`,
+          description: failedWhileWriting
+            ? `${reason} It stopped part way through writing; the records are being put back from the backup.`
+            : `${reason} Its records were not changed.`,
         })
       }
     }
@@ -110,4 +126,46 @@ export function closeOpenProjectForCombine() {
     resetAllEntityStores()
     void invalidatePackageSessionCache(active)
   }
+}
+
+const INTERRUPTED_TOAST_ID = 'interrupted-combine'
+
+/**
+ * Finishes, or undoes, combines that stopped part way (see finishInterruptedCombine).
+ * Returns true when anything on disk changed, so the folder should be scanned again.
+ */
+export async function putRightInterruptedCombines(projects: ProjectToCombine[], activity: ActivityHandle): Promise<boolean> {
+  let changed = false
+  for (const project of projects) {
+    try {
+      const outcome = await finishInterruptedCombine({
+        processed: project.processed,
+        onProgress: (message) => activity.update({ detail: `${project.folderName}: ${message}`, done: undefined, total: undefined }),
+      })
+      if (outcome.kind === 'none') continue
+      changed = true
+      if (outcome.kind === 'rolled-back') {
+        toast.info(`${project.folderName} is back as it was before combining`, {
+          id: INTERRUPTED_TOAST_ID,
+          duration: 15000,
+          description: 'Combining its records was cut off while writing, so the partly written files were put back. Nothing was lost; you can combine again.',
+        })
+      } else if (outcome.kind === 'finished') {
+        toast.success(`Finished combining ${project.folderName}`, {
+          id: INTERRUPTED_TOAST_ID,
+          duration: 15000,
+          description: `An earlier combine was cut off while tidying up. Its old per-folder records match the backup in _processed/${outcome.backupPath} and were removed.`,
+        })
+      } else {
+        toast.warning(`${project.folderName} was only partly combined`, {
+          id: INTERRUPTED_TOAST_ID,
+          duration: 30000,
+          description: `${outcome.changed.join(', ')} changed after the combine backed them up (_processed/${outcome.backupPath}), so they were left as they are and still open on their own. Don’t combine again until someone has compared them with the backup.`,
+        })
+      }
+    } catch (err) {
+      console.log('🚨 putRightInterruptedCombines: failed', { project: project.folderName, err })
+    }
+  }
+  return changed
 }

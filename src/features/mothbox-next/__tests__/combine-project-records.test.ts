@@ -122,4 +122,41 @@ describe('combineProjectRecords', () => {
       /n1 is in both night1 and night1_copy/,
     )
   })
+
+  it('copies identification files exactly as line-by-line joining would, tidy or not', () => {
+    // Tidy files pass through whole; untidy ones (blank lines, CRLF, no final newline)
+    // are split and joined. Mixed across folders, the result must not change.
+    const texts = [
+      '{"patchID":"a"}\n{"patchID":"b"}\n', // tidy
+      '{"patchID":"c"}\n\n  \n{"patchID":"d"}', // blank lines, no final newline
+      '{"patchID":"e"}\r\n{"patchID":"f"}\r\n', // CRLF: tidy, kept as is
+      '', // empty
+      '{"patchID":"g"}\n', // tidy, after an untidy one
+    ]
+    const subPackages: SubPackageRecords[] = texts.map((text, i) => ({
+      folder: `f${i}`,
+      manifestText: manifest(`f${i}`, ['03_classifications/aq.ndjson']),
+      files: { '03_classifications/aq.ndjson': text, '02_records/current-classifications.ndjson': text },
+    }))
+    const lineByLine =
+      texts
+        .flatMap((text) => text.split('\n'))
+        .filter((line) => line.trim())
+        .join('\n') + '\n'
+
+    const combined = combineProjectRecords({ projectName: 'P', subPackages })
+    expect(combined.files['03_classifications/aq.ndjson']).toBe(lineByLine)
+    expect(combined.files['02_records/current-classifications.ndjson']).toBe(lineByLine)
+    expect(combined.summary.classificationLines['03_classifications/aq.ndjson']).toBe(7)
+
+    // Same answer whatever the order of tidy and untidy folders.
+    const reversed = combineProjectRecords({ projectName: 'P', subPackages: [...subPackages].reverse() })
+    expect(reversed.files['03_classifications/aq.ndjson']).toBe(
+      [...texts]
+        .reverse()
+        .flatMap((text) => text.split('\n'))
+        .filter((line) => line.trim())
+        .join('\n') + '\n',
+    )
+  })
 })
