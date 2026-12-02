@@ -43,6 +43,9 @@ import {
 import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import { buildNightParts, formatNightPartTimeRange } from '~/features/night-parts/night-parts'
 import { toast } from 'sonner'
+import { patchHasTag, patchTagsStore } from '~/features/tags/tags-store'
+import { TagDialog } from '~/features/tags/tag-dialog'
+import { ANY_TAG } from '~/features/left-panel/tags-section'
 
 type TaxonSelection = { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string } | undefined
 
@@ -59,6 +62,10 @@ export function NightView(props: { leafGroupId: string }) {
   const photos = useStore(photosStore)
   const [selectedTaxon, setSelectedTaxon] = useState<TaxonSelection>(undefined)
   const [identifyOpen, setIdentifyOpen] = useState(false)
+  const [tagDialogOpen, setTagDialogOpen] = useState(false)
+  // Kept across sessions, so "Starred" can be followed from night to night.
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const patchTags = useStore(patchTagsStore)
   const [selectedBucket, setSelectedBucket] = useState<'auto' | 'user' | undefined>('auto')
   const [sizeThreshold, setSizeThreshold] = useState(0)
   // Defaults: organize by taxon, then cluster, then size of each cluster's
@@ -376,18 +383,34 @@ export function NightView(props: { leafGroupId: string }) {
   const clampedSizeThreshold = clampSizeThreshold({ value: sizeThreshold, max: sizeThresholdMax })
 
   const hasBlurData = useMemo(() => partList.some((patch) => typeof patch.blurScore === 'number'), [partList])
-  const filtered = useMemo(
-    () =>
-      filterPatches({
-        patches: partList,
-        detections: partDetections,
-        selectedTaxon,
-        selectedBucket,
-        sizeThreshold: clampedSizeThreshold,
-        blurLimit: hasBlurData ? blurLimit : 100,
-      }),
-    [partList, partDetections, selectedTaxon, selectedBucket, clampedSizeThreshold, hasBlurData, blurLimit],
-  )
+  // Tags in use among the patches in view (before the other filters), for the Tags filter.
+  const { tagCounts, taggedCount } = useMemo(() => {
+    const counts = new Map<string, number>()
+    let tagged = 0
+    for (const patch of partList) {
+      const tags = patchTags[patch.id]
+      if (!tags?.length) continue
+      tagged++
+      for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    const list = [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    return { tagCounts: list, taggedCount: tagged }
+  }, [partList, patchTags])
+
+  const filtered = useMemo(() => {
+    const result = filterPatches({
+      patches: partList,
+      detections: partDetections,
+      selectedTaxon,
+      selectedBucket,
+      sizeThreshold: clampedSizeThreshold,
+      blurLimit: hasBlurData ? blurLimit : 100,
+    })
+    if (!selectedTag) return result
+    return result.filter((patch) =>
+      selectedTag === ANY_TAG ? (patchTags[patch.id]?.length ?? 0) > 0 : patchHasTag(patchTags[patch.id], selectedTag),
+    )
+  }, [partList, partDetections, selectedTaxon, selectedBucket, clampedSizeThreshold, hasBlurData, blurLimit, selectedTag, patchTags])
   const totalPatches = list.length
   const selectedCount = useMemo(() => Array.from(selected ?? []).filter((id) => !!id).length, [selected])
   const selectedDetectionIds = useMemo(() => Array.from(selected ?? []), [selected])
@@ -653,6 +676,10 @@ export function NightView(props: { leafGroupId: string }) {
         availableBotAlgorithms={availableBotAlgorithms.length > 0 ? availableBotAlgorithms : undefined}
         selectedBotAlgorithm={selectedBotAlgorithm}
         onBotAlgorithmChange={onBotAlgorithmChange}
+        tagCounts={tagCounts}
+        taggedCount={taggedCount}
+        selectedTag={selectedTag}
+        onSelectTag={setSelectedTag}
         selectedTaxon={selectedTaxon as any}
         selectedBucket={selectedBucket}
         onSelectTaxon={({ taxon, bucket }) => {
@@ -686,6 +713,7 @@ export function NightView(props: { leafGroupId: string }) {
           onIdentify={onIdentify}
           onAccept={onAccept}
           onMarkError={onMarkError}
+          onTag={() => setTagDialogOpen(true)}
           onUnselect={onUnselect}
           onSelectAll={onSelectAll}
           onResetToAuto={onResetToAuto}
@@ -700,6 +728,7 @@ export function NightView(props: { leafGroupId: string }) {
         datasetId={night?.datasetId}
         detectionIds={selectedDetectionIds}
       />
+      <TagDialog open={tagDialogOpen} onOpenChange={setTagDialogOpen} patchIds={selectedDetectionIds} />
       <PatchDetailDialog open={detailOpen} onOpenChange={setDetailOpen} patchId={detailPatchId} />
     </Row>
   )

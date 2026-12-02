@@ -9,7 +9,7 @@ The app opens **finished** Mothbox Next packages only. Legacy Dinalab trees (`da
 | `dataset.json` | Manifest (`format: mothbox-next-dataset`) |
 | `00_source/` | Optional — user can put legacy source here for a tidier folder |
 | `01_patches/` | Canonical patch images (`asset_path` in records) |
-| `02_records/` | NDJSON: `patches`, `patch-sources`, `deployments`, `camera-days`, `sessions`, derived `current-classifications`, optional `non-target-categories` |
+| `02_records/` | NDJSON: `patches`, `patch-sources`, `deployments`, `camera-days`, `sessions`, derived `current-classifications`, optional `non-target-categories`, `tags`, `patch-tags` |
 | `03_classifications/` | Per-classifier identification files (`_bot.ndjson`, `{id}.ndjson`), append-only |
 | `04_exports/` | Optional export output |
 
@@ -53,6 +53,7 @@ When an older package is opened (and Classify has write access), it is converted
 
 - `patches.ndjson` rows may carry `occurrence_id`. New packages write one occurrence per detection (`occurrence_id` = `patch_id`); a missing field means the same.
 - Non-Target labels are paths: `NON_TARGET`, `NON_TARGET/Error/Blur`. Older `ERROR` / `ERROR_<reason>` labels are read as Non-Target. Categories people add are appended to `02_records/non-target-categories.ndjson` (camelCase fields: `path`, `addedAt`, `addedBy`).
+- Tags (ontology: Tag; Camtrap DP `observationTags`) sit beside a detection's identification without changing it. Built in: Multiple creatures, Starred, Needs attention. A project's own tags are appended to `02_records/tags.ndjson` (`name`, `addedAt`, `addedBy`); every tag put on or taken off a detection is appended to `02_records/patch-tags.ndjson` (`patchID`, `tag`, `action` `add`/`remove`, `changedAt`, `changedBy`), and the latest line per detection and tag wins. Names match regardless of case. The Darwin CSV writes them `|`-separated in `tags`.
 
 ## Convert legacy data
 

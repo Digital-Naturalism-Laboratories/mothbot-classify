@@ -29,6 +29,7 @@ import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { DETERMINATION_ALGORITHM } from '~/features/mothbox-next/resolve-classifications'
 import type { DeploymentRecord } from '~/features/mothbox-next/records'
 import type { SessionRecord } from '~/features/mothbox-next/sessions'
+import { patchTagsStore } from '~/features/tags/tags-store'
 
 /**
  * Columns of the Darwin Core CSV export. Field names are camelCase (ontology: Field Names),
@@ -64,6 +65,8 @@ const DARWIN_COLUMNS = [
   'name',
   'nonTarget',
   'nonTargetCategory',
+  // People's tags on the detection, `|`-separated (as Camtrap DP's observationTags)
+  'tags',
 
   // Identification
   'identifiedBy',
@@ -454,6 +457,7 @@ export function buildDarwinShapeFromDetection(params: {
     name,
     nonTarget: isError ? 'true' : '',
     nonTargetCategory: isError ? nonTargetPathOf(detection?.label).join('/') : '',
+    tags: (patchTagsStore.get()[patch?.id || detection?.patchId || ''] ?? []).join('|'),
     taxaListDOI,
     taxaListExclusions,
     filePath: filepath,

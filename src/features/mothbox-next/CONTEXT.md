@@ -21,6 +21,7 @@
 - Determination algorithm: `resolve-classifications.ts`, `resolver-spec.md`
 - Identification ids, history, claim comparison: `identifications.ts`
 - Non-Target categories file: `non-target-categories-package.ts`
+- Tags files (`tags.ndjson`, `patch-tags.ndjson`): `tags-package.ts`; store, picker and badges in `../tags/`
 - Persist human edits: `persist/persist-human-classifications.ts`
 - Import collaborator file: `import-classifications.ts`
 - In-app ingest entry: `../data-flow/1.ingest/package/ingest-package.ts`

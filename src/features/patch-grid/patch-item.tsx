@@ -34,6 +34,8 @@ import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import { Column, Row } from '~/styles'
 import { toast } from 'sonner'
 import { deriveTaxonNameFromDetection } from '~/models/taxonomy/extract'
+import { patchTagsStore } from '~/features/tags/tags-store'
+import { TagGlyph } from '~/features/tags/tag-icon'
 
 export type PatchItemProps = {
   id: string
@@ -58,6 +60,7 @@ function PatchItemImpl(props: PatchItemProps) {
   const hoveredSubClusterId = useStore(selectedSubClusterIdStore)
   const selected = useStore(selectedPatchIdsStore)
   const activeNightIds = useStore(activeNightIdsStore)
+  const tags = useStore(patchTagsStore)[id]
   const leafGroups = useStore(leafGroupsStore)
   const isMultiNight = activeNightIds.size > 1
   const nightName = isMultiNight && patch?.leafGroupId ? (leafGroups[patch.leafGroupId]?.name ?? '') : ''
@@ -336,6 +339,7 @@ function PatchItemImpl(props: PatchItemProps) {
                 props?.onImageError?.(id)
               }}
             />
+            {tags?.length ? <TagBadges tags={tags} /> : null}
             {collapsedClusterSize != null && collapsedClusterSize > 1 && (
               <div className='absolute bottom-4 right-4 bg-black/65 text-white text-[10px] font-mono font-semibold px-[5px] py-[2px] rounded pointer-events-none leading-none'>
                 ×{collapsedClusterSize}
@@ -349,6 +353,23 @@ function PatchItemImpl(props: PatchItemProps) {
 
       {!compact && <TaxonRankRow rank={rank} label={label} nightName={nightName} />}
     </Column>
+  )
+}
+
+/** The detection's tags, as icons over the image's lower-left corner; names on hover. */
+function TagBadges(props: { tags: readonly string[] }) {
+  const { tags } = props
+  return (
+    <div
+      className='absolute bottom-4 left-4 flex items-center gap-2 rounded bg-black/65 px-[4px] py-[3px] text-white'
+      title={tags.join(', ')}
+      aria-label={`Tags: ${tags.join(', ')}`}
+    >
+      {tags.slice(0, 4).map((tag) => (
+        <TagGlyph key={tag} name={tag} size={11} strokeWidth={2.25} />
+      ))}
+      {tags.length > 4 ? <span className='text-[10px] font-mono leading-none'>+{tags.length - 4}</span> : null}
+    </div>
   )
 }
 

@@ -13,6 +13,7 @@ import { overlayHumanDetections } from './overlay-human-detections'
 import { formatFilesystemError } from '~/utils/fs-error'
 import { migrateLegacyMorphoLinksInPackage } from '~/features/mothbox-next/morpho-links-package'
 import { syncMorphoCoversWithPackage } from '~/features/mothbox-next/morpho-covers-package'
+import { loadTagsForOpenedPackage } from '~/features/tags/tags-store'
 import { patchesStore } from '~/stores/entities/5.patches'
 import { migratePackageSourceToArchiveIfNeeded } from '~/features/mothbox-next/migrate-package-source-to-archive'
 import { normalizeIndexedPathsToPackageRoot } from '~/features/mothbox-next/package-indexed-access'
@@ -133,6 +134,7 @@ export async function openMothboxNextPackageFromHandle(
       await overlayHumanDetections()
 
       await syncMorphoCoversForOpenedPackage(handle)
+      await loadTagsForOpenedPackage(handle)
       const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
       if (morphoLinks.importedCount > 0) {
         console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -179,6 +181,7 @@ export async function openMothboxNextPackageFromHandle(
     setActiveDatasetFolderName(folderName)
 
     await syncMorphoCoversForOpenedPackage(handle)
+    await loadTagsForOpenedPackage(handle)
     const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
     if (morphoLinks.importedCount > 0) {
       console.log('✅ openPackage: migrated morpho links', morphoLinks)

@@ -13,6 +13,7 @@ import { getFileHandle, readFileBlob, readTextFile, type FileSystemDirectoryHand
 import { PACKAGE_MORPHO_LINKS_RECORD } from '~/features/mothbox-next/morpho-links-package'
 import { PACKAGE_MORPHO_COVERS_RECORD } from '~/features/mothbox-next/morpho-covers-package'
 import { PACKAGE_DEVICE_TYPES_RECORD } from '~/features/mothbox-next/device-types-records'
+import { PACKAGE_PATCH_TAGS_RECORD, PACKAGE_TAGS_RECORD } from '~/features/mothbox-next/tags-package'
 import { formatTodayYyyyMm_Dd, PACKAGE_EXPORTS_FOLDER, sanitizeForFileName } from '../export-utils'
 import { planPackageZip, sessionsForExport } from './plan-package-zip'
 import { writePackageZip, type PackageZipProgress } from './write-package-zip'
@@ -77,7 +78,7 @@ function PackageZipDialogBody(props: Props) {
     if (!target) return
 
     const extraRecordTexts: Record<string, string> = {}
-    for (const path of [PACKAGE_MORPHO_LINKS_RECORD, PACKAGE_MORPHO_COVERS_RECORD, PACKAGE_DEVICE_TYPES_RECORD]) {
+    for (const path of [PACKAGE_MORPHO_LINKS_RECORD, PACKAGE_MORPHO_COVERS_RECORD, PACKAGE_DEVICE_TYPES_RECORD, PACKAGE_TAGS_RECORD, PACKAGE_PATCH_TAGS_RECORD]) {
       try {
         extraRecordTexts[path] = await readTextFile(root, path)
       } catch {

@@ -66,5 +66,10 @@ export type LeafGroupLeftPanelProps = {
     bucket: 'auto' | 'user'
   }) => void
   warnings?: NightWarnings
+  /** Tags in use in the patches shown, with counts (see tags-section.tsx). */
+  tagCounts?: Array<{ tag: string; count: number }>
+  taggedCount?: number
+  selectedTag?: string | null
+  onSelectTag?: (tag: string | null) => void
   className?: string
 }

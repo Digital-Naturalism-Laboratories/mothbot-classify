@@ -29,6 +29,7 @@ import type { LeafGroupLeftPanelProps } from './left-panel.types'
 import { WarningsBox } from './warnings-box'
 import { NightPartsSection } from './night-parts-section'
 import { TaxonomySection } from './taxonomy-section'
+import { TagsSection } from './tags-section'
 import { NightSelectorSection } from './night-selector'
 import { detectorRunLabel, NEWEST_RUN_PER_NIGHT } from '~/features/mothbox-next/detector-runs'
 import { UNAPPROVED_AGGREGATE_LABEL, UNASSIGNED_AGGREGATE_LABEL } from '~/features/labeling/night-labeling-mode'
@@ -79,6 +80,10 @@ export function LeafGroupLeftPanel(props: LeafGroupLeftPanelProps) {
     nightPartsTotal = 0,
     selectedNightPart = 0,
     onNightPartChange,
+    tagCounts = [],
+    taggedCount = 0,
+    selectedTag = null,
+    onSelectTag,
     className,
   } = props
 
@@ -239,6 +244,10 @@ export function LeafGroupLeftPanel(props: LeafGroupLeftPanelProps) {
         emptyText='No identifications yet'
         errorsCount={errorCountForNight}
       />
+
+      {onSelectTag ? (
+        <TagsSection className='mt-16' counts={tagCounts} taggedCount={taggedCount} selected={selectedTag} onSelect={onSelectTag} />
+      ) : null}
 
       <div className='mt-auto pt-16'>
         <Button className='w-full' onClick={() => showDarwinExportToast({ leafGroupId })}>
