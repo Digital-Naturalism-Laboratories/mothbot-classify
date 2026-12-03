@@ -399,7 +399,8 @@ export function buildDarwinShapeFromDetection(params: {
   // Deployment is datasetID without the trailing night date segment
   const deploymentID = extractDeploymentFromDatasetID({ datasetID })
   const deploymentRecord = context.deploymentByPatch.get(detection?.patchId ?? '')
-  const deviceID = deploymentRecord?.device_name || extractMothboxFromNightDiskPath({ nightDiskPath })
+  // From the photos' metadata or chosen in Classify; never read out of a folder name.
+  const deviceID = deploymentRecord?.device_name || ''
   const deviceType = deploymentRecord?.device_type || ''
 
   // Events nest: deployment → session → capture window → capture (this photo).
@@ -571,24 +572,6 @@ function normalizeUtcOffset(value?: string): string {
   const compact = value.match(/^([+-]\d{2})(\d{2})$/)
   if (compact) return `${compact[1]}:${compact[2]}`
   return value
-}
-
-function extractMothboxFromNightDiskPath(params: { nightDiskPath: string }): string {
-  const { nightDiskPath } = params
-
-  const norm = String(nightDiskPath || '')
-    .replaceAll('\\', '/')
-    .replace(/^\/+/, '')
-  const parts = norm.split('/').filter(Boolean)
-
-  if (parts.length < 2) return ''
-
-  const deploymentFolder = parts[parts.length - 2]
-  const m = deploymentFolder.match(/^(.*)_(\d{4}-\d{2}-\d{2})$/)
-  const beforeDate = m ? m[1] : deploymentFolder
-  const segs = beforeDate.split('_').filter(Boolean)
-  const device = segs[segs.length - 1] || ''
-  return device
 }
 
 function extractDetectionByFromPatchId(params: { patchId: string; photoBase: string }): string {

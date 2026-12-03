@@ -97,6 +97,13 @@ describe('night records from an older build', () => {
     ])
   })
 
+  it('gives each night its session folder’s name, as on disk', () => {
+    const hydrated = hydrate(olderProject())
+    expect(hydrated.nights['multistream_1~Aquabugs_AB25_doblarQuinde_2026-11-14__2026-11-15']?.folderName).toBe(
+      'doblarQuinde_2026-11-15',
+    )
+  })
+
   it('gives the sessions list the same nights', () => {
     const hydrated = hydrate(olderProject())
     const records = hydrated.completedHierarchyRecords!
@@ -114,7 +121,6 @@ describe('night records from an older build', () => {
       latitude: 9.1,
       longitude: -79.8,
       device_type: 'Mothbox Pro',
-      device_id: 'prizeViper',
     })
     // multistream_1 held two: whose coordinates it had is unknown, so neither gets them.
     expect(byId.get('multistream_1~Aquabugs_AB03_prizeViper_2026-11-14')?.latitude).toBeUndefined()

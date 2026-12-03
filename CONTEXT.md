@@ -77,6 +77,10 @@ _Avoid_: assuming every project has deployments (patch-images-only projects may 
 **Organising Folder**:
 A folder between the project and its deployment folders (`frijoles_1`, `DesertHouse`): people arrange projects with them however they like. Shown as folders, never as deployments or sites.
 
+**Device**:
+The unit that took a deployment's photos (a device name such as `prizeViper`, and a device type such as Mothbox Pro). It comes from the photos' metadata (the firmware writes it into EXIF), or is chosen in Process or in Classify (Classify's choice wins). Ontology: Device.
+_Avoid_: reading the device out of a folder or file name.
+
 **Site**:
 The real-world location where a deployment happens. Comes from the field sheet or photo metadata, never from folder names (decided 2026-12-03: guesses read `greencabin_mataYegua_2026-06-03` as site `mataYegua`, which is the device).
 
@@ -134,7 +138,7 @@ _Avoid_: calling these "auto identified" or showing machine taxonomy sidebars wh
 
 ## Flagged Ambiguities
 - "Project" replaced "dataset" (ontology decision, 2026-11-22). Code names still say dataset; don't rename them just for wording.
-- **Session folder** and **deployment** rules vs code: Process and Classify still treat any folder that holds photos (Classify: any folder holding `_botdetection.json` files) as a session. Classify still guesses site, device and date from deployment folder names (`parseDinalabDeploymentFolderName`) and labels deployments with them. Planned change: `plan-session-folders.md`.
+- **Session folder** rule vs code: Process and Classify still treat any folder that holds photos (Classify: any folder holding `_botdetection.json` files) as a session. Planned change: `plan-session-folders.md`. Classify already names deployments by their folders and no longer guesses site or device from names (2026-12-03); `parseDinalabDeploymentFolderName` remains only for ids and older code.
 - Projects set up before 2026-11-28 named a `stream/deployment/night` layout's deployment after the top folder. Opening them shows the folder-named deployments anyway; their record files are rewritten on request (with a backup).
 - Folder layout (which folder is the project, where `_processed` lives, which folders are sessions) is documented here, not in the ontology; the ontology keeps only the general terms.
 - "Accept" has been used to mean generic approval and order-level human review. Verify the current code path before naming new data fields around it.

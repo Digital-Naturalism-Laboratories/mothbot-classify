@@ -430,17 +430,12 @@ export function buildDeploymentAndCameraDayRecords(params: {
     const cameraDayId = patch.camera_day_id
     if (!deploymentId || !cameraDayId) continue
 
+    // Nothing is read out of folder names (decided 2026-12-03): the site comes from the
+    // field sheet and the device from the photos' metadata or a person's choice.
     if (!deploymentsById.has(deploymentId)) {
-      const parsed = parseDinalabDeploymentFolderName(deploymentId)
-      const siteName = parsed.siteName ?? (isIsoDateOnly(deploymentId) ? DEFAULT_SITE_SEGMENT : deploymentId)
       deploymentsById.set(deploymentId, {
         deployment_id: deploymentId,
-        site_id: siteIdForDeployment({ datasetId, siteName }),
-        device_id: parsed.deviceId,
-        site_name_from_folder: parsed.siteName,
-        device_id_from_folder: parsed.deviceId,
-        deployment_start_from_folder: parsed.deploymentDate,
-        dataset_name_from_folder: parsed.datasetName,
+        site_id: siteIdForDeployment({ datasetId, siteName: DEFAULT_SITE_SEGMENT }),
       })
     }
 
@@ -449,7 +444,6 @@ export function buildDeploymentAndCameraDayRecords(params: {
       cameraDaysById.set(cameraDayId, {
         camera_day_id: cameraDayId,
         deployment_id: deploymentId,
-        device_id: deploymentsById.get(deploymentId)?.device_id,
         night_date: nightDate,
       })
     }

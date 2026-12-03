@@ -7,7 +7,12 @@ import { parseDeviceTypes, serializeDeviceTypes } from '~/features/mothbox-next/
 import { parsePowerSources, serializePowerSources } from '~/features/mothbox-next/power-sources-records'
 import { newCustomDeviceType, newCustomPowerSource } from '~/models/device-types'
 
-const saved: { types?: unknown[]; power?: unknown[]; assignments?: Record<string, string | null> } = {}
+const saved: {
+  types?: unknown[]
+  power?: unknown[]
+  assignments?: Record<string, string | null>
+  names?: Record<string, string | null>
+} = {}
 vi.mock('~/features/mothbox-next/device-types-package', () => ({
   saveCustomDeviceTypes: async (types: unknown[]) => {
     saved.types = types
@@ -15,8 +20,9 @@ vi.mock('~/features/mothbox-next/device-types-package', () => ({
   saveCustomPowerSources: async (power: unknown[]) => {
     saved.power = power
   },
-  saveDeploymentDeviceTypes: async (assignments: Record<string, string | null>) => {
+  saveDeploymentDeviceTypes: async (assignments: Record<string, string | null>, names: Record<string, string | null> = {}) => {
     saved.assignments = assignments
+    saved.names = names
   },
 }))
 
@@ -53,6 +59,7 @@ describe('Devices dialog', () => {
     saved.types = undefined
     saved.power = undefined
     saved.assignments = undefined
+    saved.names = undefined
     openPackage()
   })
   afterEach(() => cleanup())
@@ -188,9 +195,21 @@ describe('Devices dialog', () => {
     render(<DeviceTypesDialog open onClose={() => {}} />)
     await user.click(screen.getByRole('button', { name: 'Deployments' }))
     const row = screen.getByText('Dep_A').closest('tr')!
-    expect(within(row).getByText('SnappySloth')).toBeInTheDocument()
+    expect(within(row).getByRole('textbox', { name: 'Device for Dep_A' })).toHaveValue('SnappySloth')
     await user.selectOptions(within(row).getByRole('combobox'), 'mothbox-diy')
-    await user.click(screen.getByRole('button', { name: /Save device types for 1 deployment/ }))
+    await user.click(screen.getByRole('button', { name: /Save devices for 1 deployment/ }))
     expect(saved.assignments).toEqual({ Dep_A: 'mothbox-diy' })
+    expect(saved.names).toEqual({})
+  })
+
+  it('sets which device a deployment was, which wins over the photos’ metadata', async () => {
+    const user = userEvent.setup()
+    render(<DeviceTypesDialog open onClose={() => {}} initialTab='deployments' />)
+    const box = screen.getByRole('textbox', { name: 'Device for Dep_A' })
+    await user.clear(box)
+    await user.type(box, 'jollyTonino')
+    await user.click(screen.getByRole('button', { name: /Save devices for 1 deployment/ }))
+    expect(saved.assignments).toEqual({})
+    expect(saved.names).toEqual({ Dep_A: 'jollyTonino' })
   })
 })

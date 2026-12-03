@@ -1,6 +1,6 @@
 ## Session and deployment folders plan
 
-**Status:** rule agreed 2026-12-03 (Andrew, Hubert); not started. Touches Mothbot Process and Mothbot Classify. Done separately on 2026-12-03: Classify shows older projects' patches in their folder-named nights and can rewrite their record files (see "Already built").
+**Status:** rule, marking by hand, and the tree and device direction agreed 2026-12-03 (Andrew, Hubert); not started. Touches Mothbot Process and Mothbot Classify. Done separately on 2026-12-03: Classify shows older projects' patches in their folder-named nights and can rewrite their record files (see "Already built").
 
 ### The rule (agreed 2026-12-03)
 
@@ -41,12 +41,17 @@ Examples:
 
 ### No guessing from names
 
-Decided 2026-12-03: nothing is read out of folder names except the date at the end. Today Classify parses deployment folder names as `Dataset_Site_…_Device_Date` (`parseDinalabDeploymentFolderName`), so `greencabin_mataYegua_2026-06-03` becomes site `mataYegua` (actually the device) and is labelled "Deployment · 2026-06-03".
+Decided 2026-12-03: nothing is read out of folder names except the date at the end. Classify's home tree shows the folders as they are on disk, like Process's Setup tree (`ui/session_tree.py`): the only interpretation it adds is the session-folder rule, marking which rows are deployments and which are sessions. Today Classify parses deployment folder names as `Dataset_Site_…_Device_Date` (`parseDinalabDeploymentFolderName`), so `greencabin_mataYegua_2026-06-03` becomes site `mataYegua` (actually the device) and is labelled "Deployment · 2026-06-03".
 
 What uses the guesses, and what replaces them:
 - **Deployment labels** (`deploymentRecordDisplayName`, hierarchy-display-labels.ts): the deployment folder's name, exactly, underscores kept. In flat lists (the Sessions sidebar) the organising folders come first: `frijoles_1 › Aquabugs_AB25_prizeViper_2026-11-07`.
-- **Sites and the home tree** (`resolveDeploymentSiteId` in hydration-bridge.ts, `siteDisplayNameForDeployment`, `siteId` from `resolveDeploymentContext` and `buildDeploymentAndCameraDayRecords`): the tree shows organising folders, then deployments, then sessions, for every project (today only `~` projects get `DeploymentFolderTree`). A site comes only from the field sheet (`site_name`); deployments without one have no site.
-- **Device** (`device_id` from the name, `device_id_from_folder` in the device-types dialog, Darwin Core `deviceID` falling back to `extractMothboxFromNightDiskPath`): from the detection files' device fields or the photos' EXIF (Process's insert_exif step). Check which fields Process writes before building. Without either, the device is blank.
+- **The home tree** (`routes/0.home/projects-section.tsx`; replaces the site grouping of `LegacySitesDeploymentsTree` and `ManifestHierarchyTree` for folder projects): one row per folder, nested as on disk, every row collapsible, collapsed rows remembered per project (as Process remembers them). Organising folders are plain folder rows. Deployment rows carry a "deployment" tag, and session rows (the session folders, one per session) carry their date, patch count and progress as today. Folder rows sum their sessions' counts. The same tree for every Mothbox project, however deep (today only `~` projects get `DeploymentFolderTree`).
+- **Sites** (`resolveDeploymentSiteId` in hydration-bridge.ts, `siteDisplayNameForDeployment`, `siteId` from `resolveDeploymentContext` and `buildDeploymentAndCameraDayRecords`): not a tree level. A site comes only from the field sheet (`site_name`) and is shown as a detail on its deployment row. Exports keep site-level scopes only where a site is known.
+- **Device**, one of these, never the folder name:
+  1. the photos' metadata: the firmware writes the device into each photo's EXIF; Process's Insert Metadata step writes it into the detection files as `deviceID` (the field sheet's `device` first, else the EXIF: `pipeline/insert_metadata.py:295`), which Classify reads as `device_name` (`deploymentMetadataFromDetectionJson`);
+  2. chosen in Process (the Setup tab's Device panel, for photos that don't say);
+  3. chosen in Classify (the device dialog, per deployment): this wins over the other two.
+  Without any of them the device is blank. To replace: `device_id` parsed from the name, `device_id_from_folder` in the device-types dialog, and Darwin Core `deviceID` falling back to `extractMothboxFromNightDiskPath`. Detection files from before Insert Metadata ran have no `deviceID`: read the EXIF of one photo per deployment at setup, or leave the device blank until Insert Metadata runs (decide when building).
 - **Deployment start** (`deployment_start_from_folder`): the first capture time.
 - **Kept:** the AMI adapter's `*_from_folder` values come from AMI's CSV, not from names.
 - The old fields stay readable in existing records. New setups stop writing them.
@@ -123,6 +128,11 @@ So the rule renames **no** existing session or deployment id; its job is to keep
 - Opening a project whose record files name deployments the pre-2026-11-28 way (top folder) shows every patch in its folder-named night (`completeHierarchyRecordsFromPatches`); before, unmatched patches all fell into the first night.
 - **Update records:** a toast offers to rewrite those files, with a checked backup in `_backups/night-records-<time>/` (`update-night-records.ts`, `rewrite-night-records.ts`).
 - Nights whose detection files hold no detections are no longer offered as new sessions.
+- **No guessing from names, in Classify** (built 2026-12-03; "Classify changes" step 5 below):
+  - Deployments are named by their folders exactly (`deploymentRecordDisplayName`). Sites come only from the field sheet's `site_name`; otherwise every deployment is in one unnamed default site. New records store no guessed site, device or start date (`buildDeploymentAndCameraDayRecords`).
+  - The home tree is the folder tree for every project with deployments: folder rows (folder icon), deployment rows tagged "deployment", and session rows named by their session folder (`LeafGroupEntity.folderName`, from the detection paths). Collapsed rows are remembered per project (localStorage). A count line ("2 deployments · 5 sessions · 49,320 patches") sits under the project name. "Group deployments by device type" still shows the flat grouped list.
+  - Device: left blank until set. A deployment without a device (`device_name`) shows a "no device set" notice that opens Devices › Deployments, where the device can now be typed. Darwin Core `deviceID` and export file names no longer guess from folder names.
+  - Checked in Chrome on real Tucson (`DesertHouse › Cactus/Ditch`). Legacy (pre-package) ingest code still derives site keys from names internally (`deriveSiteFromDeploymentFolder`); it isn't shown.
 
 ### Order and checks
 

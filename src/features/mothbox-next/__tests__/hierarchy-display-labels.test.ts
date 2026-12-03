@@ -12,35 +12,38 @@ import { loadMothboxNextPackageData } from '../load-package-data'
 import { createNodePackageDataAccess, fixturePackageRoot, walkFixtureFiles } from './node-fixture-access'
 
 describe('hierarchy-display-labels', () => {
-  it('formats Dinacon deployment rows without repeating the site name', () => {
-    const name = deploymentRecordDisplayName({
-      deployment_id: 'Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20',
-      site_name_from_folder: 'Les_BeachPalm',
-      device_id_from_folder: 'hopeCobo',
-      deployment_start_from_folder: '2025-06-20',
-    })
-
-    expect(name).toBe('hopeCobo · 2025-06-20')
-  })
-
-  it('formats Hoya deployment rows as device and deployment date', () => {
-    const name = deploymentRecordDisplayName({
-      deployment_id: 'Hoya_168m_doubleParina_2025-01-26',
-    })
-
-    expect(name).toBe('doubleParina · 2025-01-26')
-  })
-
-  it('uses site name from deployment metadata instead of the site id tail', () => {
-    const label = siteDisplayNameForDeployment({
-      siteId: 'Dinacon2025/site/Les_BeachPalm',
-      deployment: {
+  // Nothing is read out of folder names (decided 2026-12-03): a deployment is named by its folder.
+  it('names a deployment by its folder, exactly', () => {
+    expect(
+      deploymentRecordDisplayName({
         deployment_id: 'Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20',
         site_name_from_folder: 'Les_BeachPalm',
-      },
-    })
+        device_id_from_folder: 'hopeCobo',
+        deployment_start_from_folder: '2025-06-20',
+      }),
+    ).toBe('Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20')
+    expect(deploymentRecordDisplayName({ deployment_id: 'greencabin_mataYegua_2026-06-03' })).toBe('greencabin_mataYegua_2026-06-03')
+  })
 
-    expect(label).toBe('Les BeachPalm')
+  it('shows the folders a deeper deployment sits in first', () => {
+    expect(deploymentRecordDisplayName({ deployment_id: 'frijoles_1~Aquabugs_AB25_prizeViper_2026-11-07' })).toBe(
+      'frijoles_1 › Aquabugs_AB25_prizeViper_2026-11-07',
+    )
+  })
+
+  it('takes a site only from the field sheet, never from the folder name', () => {
+    expect(
+      siteDisplayNameForDeployment({
+        siteId: 'Dinacon2025/site/Les_BeachPalm',
+        deployment: { deployment_id: 'Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20', site_name_from_folder: 'Les_BeachPalm' },
+      }),
+    ).toBe('')
+    expect(
+      siteDisplayNameForDeployment({
+        siteId: 'x',
+        deployment: { deployment_id: 'greencabin_mataYegua_2026-06-03', site_name: 'Green cabin' },
+      }),
+    ).toBe('Green cabin')
   })
 
   it('skips the site row for a single synthetic default site', () => {
@@ -89,11 +92,13 @@ describe('hydratePackageEntities hierarchy names', () => {
     const deployments = Object.values(hydrated.deployments)
     const nights = Object.values(hydrated.nights)
 
+    // No field sheet: one unnamed site, and deployments named by their folders.
     expect(sites).toHaveLength(1)
-    expect(sites[0]?.name).toBe('Les BeachPalm')
-    expect(deployments.map((d) => d.name).sort()).toEqual(['grupoKite · 2025-06-23', 'hopeCobo · 2025-06-20'])
+    expect(isSyntheticDefaultSite(sites[0]!)).toBe(true)
+    expect(deployments.map((d) => d.name).sort()).toEqual(
+      deployments.map((d) => d.id).sort(),
+    )
     expect(new Set(nights.map((n) => n.name))).toEqual(new Set(['2025-06-21', '2025-06-22']))
-    expect(sites[0]?.name).not.toEqual(deployments[0]?.name)
     expect(deployments[0]?.name).not.toEqual(nights[0]?.name)
   })
 
@@ -158,9 +163,8 @@ describe('hydratePackageEntities hierarchy names', () => {
     const nights = Object.values(hydrated.nights)
 
     expect(sites).toHaveLength(1)
-    expect(sites[0]?.name).toBe('168m')
     expect(deployments).toHaveLength(1)
-    expect(deployments[0]?.name).toBe('doubleParina · 2025-01-26')
+    expect(deployments[0]?.name).toBe('Hoya_168m_doubleParina_2025-01-26')
     expect(deployments[0]?.id).toBe('Hoya_168m_doubleParina_2025-01-26')
     expect(nights.map((night) => night.name).sort()).toEqual(['2025-01-26', '2025-01-27'])
   })

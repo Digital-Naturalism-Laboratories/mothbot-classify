@@ -1,7 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { Link } from '@tanstack/react-router'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { DownloadIcon } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { DownloadIcon, FolderIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { exportScopeDarwinCSV } from '~/features/data-flow/4.export/export-orchestrator'
 import { describeDarwinExportFolder } from '~/features/data-flow/4.export/darwin-csv'
@@ -33,7 +33,9 @@ import {
   isSingleLeafHierarchy,
   resolveHomeTreeMode,
 } from '~/features/mothbox-next/hierarchy-routes'
-import { formatHierarchySegmentLabel, shouldSkipSiteLevelInProjectsTree } from '~/features/mothbox-next/hierarchy-display-labels'
+import { deploymentFolderPath, shouldSkipSiteLevelInProjectsTree } from '~/features/mothbox-next/hierarchy-display-labels'
+import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
+import { deviceEditorStore } from '~/features/devices/device-editor-store'
 import { DEPLOYMENT_PATH_SEPARATOR } from '~/features/mothbox-next/adapters/dinalab-mothbox-v1/derive-dinalab-hierarchy'
 import { currentDetectorRunByNightStore } from '~/features/mothbox-next/detector-runs'
 import { activeHierarchyStore } from '~/features/mothbox-next/active-hierarchy'
@@ -83,7 +85,21 @@ export function ProjectsSection(props: ProjectsSectionProps) {
   const hasProjects = Object.keys(projects ?? {}).length > 0
   const activeFolderName = useStore(activeDatasetFolderNameStore)
   const datasetProjectId = useMemo(() => Object.keys(projects ?? {})[0], [projects])
-  const [collapsed, setCollapsed] = useState<CollapsedState>({ sites: {}, deployments: {} })
+  // Collapsed rows are remembered per project, as Mothbot Process remembers them.
+  const [collapsed, setCollapsed] = useState<CollapsedState>(() => readCollapsedState(activeFolderName))
+  const collapsedFolderRef = useRef(activeFolderName)
+  useEffect(() => {
+    if (collapsedFolderRef.current === activeFolderName) return
+    collapsedFolderRef.current = activeFolderName
+    setCollapsed(readCollapsedState(activeFolderName))
+  }, [activeFolderName])
+  const updateCollapsed = useCallback((update: (prev: CollapsedState) => CollapsedState) => {
+    setCollapsed((prev) => {
+      const next = update(prev)
+      saveCollapsedState(collapsedFolderRef.current, next)
+      return next
+    })
+  }, [])
   // Counts follow each night's current detection run, which is read once the project opens.
   const currentRuns = useStore(currentDetectorRunByNightStore)
   const datasetProgress = useMemo(
@@ -120,21 +136,21 @@ export function ProjectsSection(props: ProjectsSectionProps) {
   const nothingMatches = deviceFilterOn && !Object.keys(visible.deployments).length
 
   const expandAll = useCallback(() => {
-    setCollapsed({ sites: {}, deployments: {} })
-  }, [])
+    updateCollapsed(() => ({ sites: {}, deployments: {} }))
+  }, [updateCollapsed])
 
   const collapseAll = useCallback(() => {
     const ids = collectProjectsHierarchyIds({ projects, sites, deployments })
-    setCollapsed(buildAllCollapsedState(ids))
-  }, [projects, sites, deployments])
+    updateCollapsed(() => buildAllCollapsedState(ids))
+  }, [projects, sites, deployments, updateCollapsed])
 
   const onToggleSite = useCallback((siteId: string) => {
-    setCollapsed((prev) => withToggledCollapsedNode({ prev, bucket: 'sites', id: siteId }))
-  }, [])
+    updateCollapsed((prev) => withToggledCollapsedNode({ prev, bucket: 'sites', id: siteId }))
+  }, [updateCollapsed])
 
   const onToggleDeployment = useCallback((deploymentId: string) => {
-    setCollapsed((prev) => withToggledCollapsedNode({ prev, bucket: 'deployments', id: deploymentId }))
-  }, [])
+    updateCollapsed((prev) => withToggledCollapsedNode({ prev, bucket: 'deployments', id: deploymentId }))
+  }, [updateCollapsed])
 
   return (
     <Column className='gap-8'>
@@ -187,6 +203,9 @@ export function ProjectsSection(props: ProjectsSectionProps) {
           </div>
         ) : null}
       </div>
+      {!isLoading && hasProjects ? (
+        <ProjectCounts deployments={visible.deployments} nights={visible.nights} patches={datasetProgress.total} />
+      ) : null}
       {isLoading ? (
         <CenteredLoader>🌀 Loading</CenteredLoader>
       ) : nothingMatches ? (
@@ -352,11 +371,13 @@ function LegacySitesDeploymentsTree(props: LegacySitesDeploymentsTreeProps) {
     [deployments, projectId],
   )
 
+  const { groupByDeviceType } = useStore(deviceViewStore)
+
   if (!sitesForProject.length && !deploymentsForProject.length) return null
 
-  // Deployments that sit in folders inside the project (`DesertHouse~Cactus`): show the
-  // folders, as Mothbot Process does, instead of sites.
-  if (deploymentsForProject.some((dep) => dep.id.includes(DEPLOYMENT_PATH_SEPARATOR))) {
+  // The project's folders as they are on disk, like Mothbot Process's tree, with its
+  // deployments and sessions marked. (Grouping by device type is a view someone chose.)
+  if (deploymentsForProject.length && !groupByDeviceType) {
     return (
       <div className='shadow-border rounded-xl bg-white p-8'>
         <DeploymentFolderTree
@@ -472,15 +493,24 @@ type DeploymentFolderTreeProps = Pick<HierarchyStores, 'nights'> & {
 
 function DeploymentFolderTree(props: DeploymentFolderTreeProps) {
   const root = useMemo(() => buildDeploymentFolderTree(props.deployments), [props.deployments])
+  const deviceFeatures = useDeploymentDeviceFeatures()
+  const deviceNames = useDeploymentDeviceNames()
   return (
     <div className='flex w-full flex-col gap-1'>
-      <DeploymentFolderChildren {...props} node={root} depth={0} />
+      <DeploymentFolderChildren {...props} node={root} depth={0} deviceFeatures={deviceFeatures} deviceNames={deviceNames} />
     </div>
   )
 }
 
-function DeploymentFolderChildren(props: DeploymentFolderTreeProps & { node: DeploymentFolderNode; depth: number }) {
-  const { node, depth, projectId, nights, progressIndex, collapsed, onToggleFolder, onToggleDeployment } = props
+function DeploymentFolderChildren(
+  props: DeploymentFolderTreeProps & {
+    node: DeploymentFolderNode
+    depth: number
+    deviceFeatures: ReturnType<typeof useDeploymentDeviceFeatures>
+    deviceNames: DeviceNames
+  },
+) {
+  const { node, depth, projectId, nights, progressIndex, collapsed, onToggleFolder, onToggleDeployment, deviceFeatures, deviceNames } = props
   return (
     <>
       {node.folders.map((folder) => {
@@ -509,7 +539,10 @@ function DeploymentFolderChildren(props: DeploymentFolderTreeProps & { node: Dep
                     collapseAriaLabel={`Collapse folder ${folder.name}`}
                     titleClassName={projectsTreeDeepRowTitleClass}
                   >
-                    {formatHierarchySegmentLabel(folder.name) || folder.name}
+                    <span className='flex min-w-0 items-center gap-6'>
+                      <FolderIcon className='h-14 w-14 shrink-0 text-neutral-400' aria-hidden />
+                      <span className='truncate'>{folder.name}</span>
+                    </span>
                   </ProjectsTreeExpandTitle>
                 </div>
               </div>
@@ -526,9 +559,10 @@ function DeploymentFolderChildren(props: DeploymentFolderTreeProps & { node: Dep
           <DeploymentItem
             projectId={projectId}
             deployment={deployment}
-            nameOverride={
-              formatHierarchySegmentLabel(deployment.id.split(DEPLOYMENT_PATH_SEPARATOR).pop() ?? '') || undefined
-            }
+            nameOverride={deploymentFolderPath(deployment.id).pop() || undefined}
+            showDeploymentTag
+            deviceType={knownDeviceType(deviceFeatures.get(deployment.id))}
+            deviceName={deviceNameOf(deviceNames, deployment.id)}
             nights={nights}
             progressIndex={progressIndex}
             collapsed={collapsed}
@@ -657,6 +691,7 @@ function DeploymentsList(props: DeploymentsListProps) {
   }, [deploymentFilter, deployments, projectId, siteId])
   const { groupByDeviceType } = useStore(deviceViewStore)
   const deviceFeatures = useDeploymentDeviceFeatures()
+  const deviceNames = useDeploymentDeviceNames()
   const groups = useMemo(
     () => (groupByDeviceType && deviceFeatures.size ? groupDeploymentsByDeviceType(list, deviceFeatures) : null),
     [groupByDeviceType, deviceFeatures, list],
@@ -669,6 +704,7 @@ function DeploymentsList(props: DeploymentsListProps) {
       projectId={projectId}
       deployment={dep}
       deviceType={groups ? undefined : knownDeviceType(deviceFeatures.get(dep.id))}
+      deviceName={deviceNameOf(deviceNames, dep.id)}
       nights={nights}
       progressIndex={progressIndex}
       collapsed={collapsed}
@@ -702,6 +738,10 @@ type DeploymentItemProps = Pick<HierarchyStores, 'nights'> & {
   deviceType?: string
   /** Shown instead of the deployment's name (its own folder, inside a folder tree). */
   nameOverride?: string
+  /** Marks the row as a deployment (in the folder tree, beside plain folders). */
+  showDeploymentTag?: boolean
+  /** Its device (deviceID): a name, null when none is set (a notice shows), undefined when not known here. */
+  deviceName?: string | null
   progressIndex: ProgressIndex
   collapsed: CollapsedState
   onToggleDeployment: (deploymentId: string) => void
@@ -709,7 +749,7 @@ type DeploymentItemProps = Pick<HierarchyStores, 'nights'> & {
 }
 
 function DeploymentItem(props: DeploymentItemProps) {
-  const { projectId, deployment, deviceType, nameOverride, nights, progressIndex, collapsed, onToggleDeployment, isTopLevel = false } = props
+  const { projectId, deployment, deviceType, nameOverride, showDeploymentTag, deviceName, nights, progressIndex, collapsed, onToggleDeployment, isTopLevel = false } = props
   const prog = progressIndex.byDeployment[deployment.id] ?? { total: 0, identified: 0 }
   const nightsForDep = useMemo(() => getNightsForDeployment({ nights, deploymentId: deployment.id }), [nights, deployment.id])
   const hasNights = nightsForDep.length > 0
@@ -737,9 +777,9 @@ function DeploymentItem(props: DeploymentItemProps) {
                 titleClassName={projectsTreeDeepRowTitleClass}
               >
                 {nameOverride ?? deployment.name}
-                {deviceType ? <span className='ml-8 text-12 font-normal text-neutral-400'>{deviceType}</span> : null}
               </ProjectsTreeExpandTitle>
             </div>
+            <DeploymentDetails showDeploymentTag={showDeploymentTag} deviceName={deviceName} deviceType={deviceType} />
           </div>
           <InlineProgress total={prog.total} identified={prog.identified} activity={prog} />
         </div>
@@ -786,7 +826,7 @@ function NightsList(props: NightsListProps) {
             <Link
               to={link.to}
               params={link.params}
-              aria-label={`Open session ${night.name}`}
+              aria-label={`Open session ${sessionLabel(night)}`}
               className={cn(
                 'group/night block h-32 w-full cursor-pointer rounded-md bg-stone-50 hover:bg-blue-100',
                 'transition-[background-color] duration-150 ease-out',
@@ -794,7 +834,7 @@ function NightsList(props: NightsListProps) {
             >
               <div className={cn(projectsTreeRowClass, 'h-full')}>
                 <div className={cn(projectsTreeRowTitleClass, 'h-full gap-8', projectsTreeIndentNightClass)}>
-                  <span className='min-w-0 truncate text-13 leading-none text-blue-700'>{night.name}</span>
+                  <span className='min-w-0 truncate text-13 leading-none text-blue-700'>{sessionLabel(night)}</span>
                   {isExporting ? (
                     <div className='flex shrink-0 items-center gap-4 text-13 text-neutral-500'>
                       <Loader size={14} />
@@ -829,6 +869,92 @@ function NightsList(props: NightsListProps) {
       })}
     </div>
   )
+}
+
+type DeviceNames = Map<string, string | null> | null
+
+/** Each deployment's device (deviceID) from the open project's records; null when none is open. */
+function useDeploymentDeviceNames(): DeviceNames {
+  const deployments = useStore(mothboxNextPackageStore)?.loaded?.deployments
+  return useMemo(
+    () => (deployments ? new Map(deployments.map((d) => [d.deployment_id, d.device_name?.trim() || null])) : null),
+    [deployments],
+  )
+}
+
+function deviceNameOf(names: DeviceNames, deploymentId: string): string | null | undefined {
+  if (!names) return undefined
+  return names.get(deploymentId) ?? null
+}
+
+/**
+ * Beside a deployment's name: a "deployment" tag, and its device, or a notice when none is
+ * set (the photos' metadata didn't say and nobody chose one), which opens the Devices dialog.
+ */
+function DeploymentDetails(props: { showDeploymentTag?: boolean; deviceName?: string | null; deviceType?: string }) {
+  const { showDeploymentTag, deviceName, deviceType } = props
+  return (
+    <div className='ml-8 flex shrink-0 items-center gap-6 text-12'>
+      {showDeploymentTag ? (
+        <span className='rounded bg-neutral-100 px-6 py-1 text-11 text-neutral-500'>deployment</span>
+      ) : null}
+      {deviceName ? <span className='text-neutral-500'>{deviceName}</span> : null}
+      {deviceName === null ? (
+        <button
+          type='button'
+          title='No device is set for this deployment: its photos’ metadata didn’t name one. Set it in Devices.'
+          className='rounded bg-amber-50 px-6 py-1 text-11 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100'
+          onClick={() => deviceEditorStore.set('deployments')}
+        >
+          no device set
+        </button>
+      ) : null}
+      {deviceType ? <span className='text-neutral-400'>{deviceType}</span> : null}
+    </div>
+  )
+}
+
+/** A session's row label: its folder's name as on disk, with the date when the name doesn't end in it. */
+function sessionLabel(night: LeafGroupEntity): string {
+  const folder = night.folderName
+  if (!folder) return night.name
+  return folder.endsWith(night.name) ? folder : `${folder} · ${night.name}`
+}
+
+/** "45 deployments · 90 sessions · 65,953 patches", to check a project's structure at a glance. */
+function ProjectCounts(props: { deployments: Record<string, DeploymentEntity>; nights: Record<string, LeafGroupEntity>; patches: number }) {
+  const deploymentCount = Object.keys(props.deployments ?? {}).length
+  const sessionCount = Object.keys(props.nights ?? {}).length
+  const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
+  const parts = [
+    deploymentCount ? plural(deploymentCount, 'deployment') : '',
+    sessionCount ? plural(sessionCount, 'session') : '',
+    plural(props.patches, 'patch').replace(/patchs$/, 'patches'),
+  ].filter(Boolean)
+  return <p className='-mt-4 text-12 text-neutral-500 tabular-nums'>{parts.join(' · ')}</p>
+}
+
+const COLLAPSED_STORAGE_PREFIX = 'mothbot-classify:projects-tree-collapsed:'
+
+function readCollapsedState(folderName: string | null | undefined): CollapsedState {
+  const empty: CollapsedState = { sites: {}, deployments: {} }
+  if (!folderName) return empty
+  try {
+    const value = JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_PREFIX + folderName) ?? 'null') as Partial<CollapsedState> | null
+    return value && typeof value === 'object' ? { sites: value.sites ?? {}, deployments: value.deployments ?? {} } : empty
+  } catch {
+    return empty
+  }
+}
+
+function saveCollapsedState(folderName: string | null | undefined, state: CollapsedState) {
+  if (!folderName) return
+  const only = (map: Record<string, boolean>) => Object.fromEntries(Object.entries(map).filter(([, v]) => v))
+  try {
+    localStorage.setItem(COLLAPSED_STORAGE_PREFIX + folderName, JSON.stringify({ sites: only(state.sites), deployments: only(state.deployments) }))
+  } catch {
+    // Storage may be unavailable (private window); the tree just isn't remembered.
+  }
 }
 
 /** A deployment's device type name, or undefined when it isn't set (nothing is shown then). */
@@ -868,6 +994,14 @@ function collectProjectsHierarchyIds(params: {
   const { projects, sites, deployments } = params
   const siteIds: string[] = []
   const deploymentIds: string[] = []
+  // Folder rows of the folder tree (`folder:<path>`, kept with the sites).
+  for (const deployment of Object.values(deployments ?? {})) {
+    const folders = deploymentFolderPath(deployment.id).slice(0, -1)
+    for (let i = 1; i <= folders.length; i++) {
+      const key = `folder:${folders.slice(0, i).join(DEPLOYMENT_PATH_SEPARATOR)}`
+      if (!siteIds.includes(key)) siteIds.push(key)
+    }
+  }
   for (const pid of Object.keys(projects ?? {})) {
     for (const site of Object.values(sites ?? {}).filter((s) => s.projectId === pid)) {
       siteIds.push(site.id)

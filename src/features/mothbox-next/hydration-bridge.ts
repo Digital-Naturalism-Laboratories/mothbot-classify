@@ -17,7 +17,6 @@ import {
   completeHierarchyRecordsFromPatches,
   enrichPatchesFromPatchSources,
   packageNeedsWrappedDeploymentHierarchyRepair,
-  parseDinalabDeploymentFolderName,
   siteIdForDeployment,
 } from './adapters/dinalab-mothbox-v1/derive-dinalab-hierarchy'
 import { defaultLeafCameraDayId } from './hierarchy-manifest'
@@ -149,17 +148,11 @@ function shouldRebuildHierarchyRecordsFromPatches(params: {
   return false
 }
 
+/** A deployment's site: from the field sheet (`site_name`), never from its folder's name. */
 function resolveDeploymentSiteId(params: { datasetId: string; deployment: DeploymentRecord }) {
   const { datasetId, deployment } = params
-  if (deployment.site_id) return deployment.site_id
-
-  const parsed = parseDinalabDeploymentFolderName(deployment.deployment_id)
-  const siteName =
-    deployment.site_name_from_folder ??
-    parsed.siteName ??
-    (isIsoDateOnly(deployment.deployment_id) ? DEFAULT_SITE_SEGMENT : deployment.deployment_id)
-
-  return siteIdForDeployment({ datasetId, siteName })
+  const siteName = deployment.site_name?.trim()
+  return siteIdForDeployment({ datasetId, siteName: siteName || DEFAULT_SITE_SEGMENT })
 }
 
 function buildFlatLeafHierarchyFromRecords(params: { datasetId: string; cameraDays: CameraDayRecord[] }) {
@@ -361,6 +354,13 @@ export function hydratePackageEntities(params: {
     const leafGroupId = patch.camera_day_id && hierarchy.nights[patch.camera_day_id]
       ? patch.camera_day_id
       : hierarchy.defaultNightId
+    // The session folder a night's photos are in, as on disk (shown in the project tree).
+    const night = hierarchy.nights[leafGroupId]
+    if (night && night.folderName === undefined) {
+      const botPath = patchSourcesById[patch.patch_id]?.original_bot_detection_path
+      const folder = botPath ? botPath.replaceAll('\\', '/').split('/').filter(Boolean).slice(-2, -1)[0] : undefined
+      if (folder && !flatPatchImages) night.folderName = folder
+    }
     const photoId = syntheticPhotoId({ patch, patchSourcesById })
     const imageFile = indexedByAssetPath[patch.asset_path]
 

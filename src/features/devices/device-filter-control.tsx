@@ -1,5 +1,5 @@
 import { useStore } from '@nanostores/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { CpuIcon } from 'lucide-react'
 import {
   DropdownMenu,
@@ -12,6 +12,7 @@ import {
 } from '~/components/ui/dropdown-menu'
 import { Icon } from '~/components/atomic/Icon'
 import { DeviceTypesDialog } from './device-types-dialog'
+import { deviceEditorStore } from './device-editor-store'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { cn } from '~/utils/cn'
 import { useDeploymentDeviceFeatures } from './use-deployment-device-features'
@@ -41,7 +42,7 @@ export function DeviceFilterControl(props: { className?: string }) {
   const features = useDeploymentDeviceFeatures()
   const options = useMemo(() => deviceFilterOptions([...features.values()]), [features])
   const filterOn = isDeviceFilterActive(view.filter)
-  const [editorOpen, setEditorOpen] = useState(false)
+  const editorTab = useStore(deviceEditorStore)
 
   // A filter belongs to the project it was set in. Only clear it when another project opens,
   // not each time this menu mounts again (e.g. coming back from a session).
@@ -100,7 +101,7 @@ export function DeviceFilterControl(props: { className?: string }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align='start' className='w-280'>
           {/* One place for devices: edit them, then filter and group by them. */}
-          <DropdownMenuItem onSelect={() => setEditorOpen(true)}>Edit device types, power setups and deployments…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => deviceEditorStore.set('types')}>Edit device types, power setups and deployments…</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem
             checked={view.groupByDeviceType}
@@ -126,7 +127,7 @@ export function DeviceFilterControl(props: { className?: string }) {
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      <DeviceTypesDialog open={editorOpen} onClose={() => setEditorOpen(false)} />
+      <DeviceTypesDialog open={!!editorTab} initialTab={editorTab ?? undefined} onClose={() => deviceEditorStore.set(null)} />
     </>
   )
 }

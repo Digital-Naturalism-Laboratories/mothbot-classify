@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Button } from '~/components/ui/button'
 import { cn } from '~/utils/cn'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
+import { deploymentRecordDisplayName } from '~/features/mothbox-next/hierarchy-display-labels'
 import { saveCustomDeviceTypes, saveCustomPowerSources, saveDeploymentDeviceTypes } from '~/features/mothbox-next/device-types-package'
 import {
   BUILT_IN_DEVICE_TYPES,
@@ -32,7 +33,7 @@ import {
   type DeviceTypeTarget,
 } from '~/models/device-types'
 
-type Props = { open: boolean; onClose: () => void }
+type Props = { open: boolean; onClose: () => void; initialTab?: 'types' | 'power' | 'deployments' }
 
 /**
  * Choose and customize device types (ontology: Device, Device Type), like the printer list
@@ -49,7 +50,7 @@ function DeviceTypesDialogBody(props: Props) {
   const { onClose } = props
   const active = useStore(mothboxNextPackageStore)
   const loaded = active?.loaded
-  const [tab, setTab] = useState<'types' | 'power' | 'deployments'>('types')
+  const [tab, setTab] = useState<'types' | 'power' | 'deployments'>(props.initialTab ?? 'types')
   const [customTypes, setCustomTypes] = useState<DeviceType[]>(() => (loaded?.deviceTypes ?? []).map(clone))
   const [selectedId, setSelectedId] = useState<string>(BUILT_IN_DEVICE_TYPES[0]!.deviceTypeID)
   const [customPower, setCustomPower] = useState<DeviceTypePowerSource[]>(() => (loaded?.powerSources ?? []).map(clone))
@@ -571,8 +572,14 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
   const [choices, setChoices] = useState<Record<string, string>>(() =>
     Object.fromEntries(deployments.map((d) => [d.deployment_id, d.device_type_id ?? ''])),
   )
+  // Which device each deployment was (deviceID). Blank until the photos' metadata or someone here says.
+  const [names, setNames] = useState<Record<string, string>>(() =>
+    Object.fromEntries(deployments.map((d) => [d.deployment_id, d.device_name ?? ''])),
+  )
   const [saving, setSaving] = useState(false)
-  const changed = deployments.filter((d) => (d.device_type_id ?? '') !== (choices[d.deployment_id] ?? ''))
+  const typeChanged = (d: (typeof deployments)[number]) => (d.device_type_id ?? '') !== (choices[d.deployment_id] ?? '')
+  const nameChanged = (d: (typeof deployments)[number]) => (d.device_name ?? '') !== (names[d.deployment_id] ?? '').trim()
+  const changed = deployments.filter((d) => typeChanged(d) || nameChanged(d))
   const savedTypeIds = new Set([...BUILT_IN_DEVICE_TYPES, ...(loaded?.deviceTypes ?? [])].map((t) => t.deviceTypeID))
 
   async function onSave() {
@@ -582,8 +589,11 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
     }
     setSaving(true)
     try {
-      await saveDeploymentDeviceTypes(Object.fromEntries(changed.map((d) => [d.deployment_id, choices[d.deployment_id] || null])))
-      toast.success(`Device type saved for ${changed.length} deployment${changed.length === 1 ? '' : 's'}`)
+      await saveDeploymentDeviceTypes(
+        Object.fromEntries(changed.filter(typeChanged).map((d) => [d.deployment_id, choices[d.deployment_id] || null])),
+        Object.fromEntries(changed.filter(nameChanged).map((d) => [d.deployment_id, names[d.deployment_id]?.trim() || null])),
+      )
+      toast.success(`Devices saved for ${changed.length} deployment${changed.length === 1 ? '' : 's'}`)
     } catch (err) {
       toast.error('Could not save', { description: err instanceof Error ? err.message : String(err) })
     } finally {
@@ -607,8 +617,16 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
         <tbody>
           {deployments.map((d) => (
             <tr key={d.deployment_id} className='border-t border-black/5'>
-              <td className='py-6 pr-12 truncate max-w-[360px]' title={d.deployment_id}>{d.deployment_id}</td>
-              <td className='py-6 pr-12'>{d.device_name ?? d.device_id_from_folder ?? d.device_id ?? '—'}</td>
+              <td className='py-6 pr-12 truncate max-w-[360px]' title={d.deployment_id}>{deploymentRecordDisplayName(d)}</td>
+              <td className='py-6 pr-12'>
+                <input
+                  className='rounded border border-black/15 px-6 py-4 bg-transparent w-[180px]'
+                  value={names[d.deployment_id] ?? ''}
+                  placeholder='Not set'
+                  aria-label={`Device for ${d.deployment_id}`}
+                  onChange={(e) => setNames({ ...names, [d.deployment_id]: e.target.value })}
+                />
+              </td>
               <td className='py-6'>
                 <select className='rounded border border-black/15 px-6 py-4 bg-transparent min-w-[240px]'
                   value={choices[d.deployment_id] ?? ''}
@@ -624,7 +642,7 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
       {!deployments.length ? <p className='text-ink-secondary'>This project has no deployment records.</p> : null}
       <div className='mt-12'>
         <Button size='xsm' onClick={() => void onSave()} disabled={!changed.length || saving}>
-          {saving ? 'Saving…' : `Save device types for ${changed.length} deployment${changed.length === 1 ? '' : 's'}`}
+          {saving ? 'Saving…' : `Save devices for ${changed.length} deployment${changed.length === 1 ? '' : 's'}`}
         </Button>
       </div>
     </div>

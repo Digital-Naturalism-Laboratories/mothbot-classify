@@ -38,20 +38,34 @@ export async function saveCustomPowerSources(setups: readonly DeviceTypePowerSou
 
 /**
  * Sets which device type each deployment used (`device_type_id`, plus the type's name in
- * `device_type`), rewriting `deployments.ndjson` in the package's own field style.
+ * `device_type`) and, in *deviceNames*, which device it was (`device_name`, the ontology's
+ * `deviceID`: a name chosen here wins over the photos' metadata), rewriting
+ * `deployments.ndjson` in the package's own field style. A null or empty name clears it.
  */
-export async function saveDeploymentDeviceTypes(assignments: Record<string, string | null>): Promise<void> {
+export async function saveDeploymentDeviceTypes(
+  assignments: Record<string, string | null>,
+  deviceNames: Record<string, string | null> = {},
+): Promise<void> {
   const active = mothboxNextPackageStore.get()
   const loaded = active?.loaded
   if (!active || !loaded) throw new Error('Open a project first.')
   const deployments: DeploymentRecord[] = loaded.deployments.map((d) => {
-    if (!(d.deployment_id in assignments)) return d
-    const id = assignments[d.deployment_id]
-    const type = id ? resolveDeviceType(id, loaded.deviceTypes ?? []) : undefined
-    const { device_type: _t, device_type_id: _i, ...rest } = d
-    void _t
-    void _i
-    return type ? { ...rest, device_type_id: type.deviceTypeID, device_type: type.deviceType } : rest
+    let next = d
+    if (d.deployment_id in assignments) {
+      const id = assignments[d.deployment_id]
+      const type = id ? resolveDeviceType(id, loaded.deviceTypes ?? []) : undefined
+      const { device_type: _t, device_type_id: _i, ...rest } = next
+      void _t
+      void _i
+      next = type ? { ...rest, device_type_id: type.deviceTypeID, device_type: type.deviceType } : rest
+    }
+    if (d.deployment_id in deviceNames) {
+      const name = deviceNames[d.deployment_id]?.trim()
+      const { device_name: _n, ...rest } = next
+      void _n
+      next = name ? { ...rest, device_name: name } : rest
+    }
+    return next
   })
   const root = await packageRootHandle()
   const path = active.manifest.records.deployments ?? '02_records/deployments.ndjson'
