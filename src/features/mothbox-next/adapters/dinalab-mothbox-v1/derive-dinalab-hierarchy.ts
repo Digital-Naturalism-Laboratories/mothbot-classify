@@ -461,6 +461,105 @@ export function buildDeploymentAndCameraDayRecords(params: {
   }
 }
 
+/** Deployment fields named from folders; every other field (field sheet, EXIF) can carry over. */
+const FOLDER_DERIVED_DEPLOYMENT_FIELDS = new Set<keyof DeploymentRecord>([
+  'deployment_id',
+  'site_id',
+  'device_id',
+  'site_name_from_folder',
+  'device_id_from_folder',
+  'deployment_start_from_folder',
+  'dataset_name_from_folder',
+])
+
+/**
+ * Adds night and deployment records for patches the records don't cover.
+ *
+ * Patches take their deployment and night from their folders when a project opens.
+ * A project set up by an older build can have records that name them differently:
+ * before 2026-11-28, `frijoles_1/Aquabugs_AB25_prizeViper_2026-11-07/<night>` was
+ * deployment `frijoles_1`, so the records held one deployment per top folder. Without
+ * this, every patch whose night isn't in the records is shown in the first night.
+ *
+ * When records are completed, nights and deployments no patch is in any more are
+ * dropped. An older deployment's field-sheet details carry over when it became exactly
+ * one deployment, and that deployment came only from it.
+ */
+export function completeHierarchyRecordsFromPatches(params: {
+  datasetId: string
+  deployments: DeploymentRecord[]
+  cameraDays: CameraDayRecord[]
+  /** Patches with the deployment and night they're shown under. */
+  patches: PatchRecord[]
+  /** The same patches, in the same order, as the records have them. */
+  recordPatches?: PatchRecord[]
+}): { deployments: DeploymentRecord[]; cameraDays: CameraDayRecord[]; addedNights: number; uncoveredPatches: number } {
+  const { datasetId, deployments, cameraDays, patches } = params
+  const knownNights = new Set(cameraDays.map((night) => night.camera_day_id))
+  const uncoveredIndexes: number[] = []
+  patches.forEach((patch, index) => {
+    if (patch.camera_day_id && !knownNights.has(patch.camera_day_id)) uncoveredIndexes.push(index)
+  })
+  if (!uncoveredIndexes.length) return { deployments, cameraDays, addedNights: 0, uncoveredPatches: 0 }
+
+  const built = buildDeploymentAndCameraDayRecords({
+    datasetId,
+    patches: uncoveredIndexes.map((index) => patches[index]),
+  })
+
+  const nightsWithPatches = new Set<string>()
+  for (const patch of patches) if (patch.camera_day_id) nightsWithPatches.add(patch.camera_day_id)
+  const nights = [...cameraDays.filter((night) => nightsWithPatches.has(night.camera_day_id)), ...built.cameraDays]
+  const deploymentsInUse = new Set(nights.map((night) => night.deployment_id).filter(Boolean))
+
+  // Which older deployment each new one came from, to carry its details over.
+  const recordPatches = params.recordPatches?.length === patches.length ? params.recordPatches : undefined
+  const olderByNew = new Map<string, Set<string>>()
+  const newByOlder = new Map<string, Set<string>>()
+  if (recordPatches) {
+    for (const index of uncoveredIndexes) {
+      const newer = patches[index].deployment_id
+      const older = recordPatches[index].deployment_id
+      if (!newer || !older || newer === older) continue
+      olderByNew.set(newer, (olderByNew.get(newer) ?? new Set()).add(older))
+      newByOlder.set(older, (newByOlder.get(older) ?? new Set()).add(newer))
+    }
+  }
+  const recordById = new Map(deployments.map((deployment) => [deployment.deployment_id, deployment]))
+  const carriedDetails = (deploymentId: string): Partial<DeploymentRecord> => {
+    const olders = olderByNew.get(deploymentId)
+    if (olders?.size !== 1) return {}
+    const older = [...olders][0]
+    if (newByOlder.get(older)?.size !== 1) return {}
+    const record = recordById.get(older)
+    if (!record) return {}
+    const details: Partial<DeploymentRecord> = {}
+    for (const [key, value] of Object.entries(record) as Array<[keyof DeploymentRecord, unknown]>) {
+      if (!FOLDER_DERIVED_DEPLOYMENT_FIELDS.has(key) && value !== undefined) {
+        ;(details as Record<string, unknown>)[key] = value
+      }
+    }
+    return details
+  }
+
+  const added = built.deployments
+    .filter((deployment) => !recordById.has(deployment.deployment_id))
+    .map((deployment) => ({ ...carriedDetails(deployment.deployment_id), ...withoutUndefined(deployment) }))
+
+  return {
+    deployments: [...deployments.filter((deployment) => deploymentsInUse.has(deployment.deployment_id)), ...added].sort(
+      (a, b) => a.deployment_id.localeCompare(b.deployment_id),
+    ),
+    cameraDays: nights.sort((a, b) => a.camera_day_id.localeCompare(b.camera_day_id)),
+    addedNights: built.cameraDays.length,
+    uncoveredPatches: uncoveredIndexes.length,
+  }
+}
+
+function withoutUndefined<T extends object>(record: T): T {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T
+}
+
 function dirnameRelative(filePath: string): string {
   const normalized = filePath.replaceAll('\\', '/')
   const parts = normalized.split('/').filter(Boolean)

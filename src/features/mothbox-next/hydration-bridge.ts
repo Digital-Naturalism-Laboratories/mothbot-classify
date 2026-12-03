@@ -14,6 +14,7 @@ import { occurrenceIdOfPatch } from './identifications'
 import { parseLabelledBox } from '~/models/box-formats'
 import {
   buildDeploymentAndCameraDayRecords,
+  completeHierarchyRecordsFromPatches,
   enrichPatchesFromPatchSources,
   packageNeedsWrappedDeploymentHierarchyRepair,
   parseDinalabDeploymentFolderName,
@@ -38,6 +39,11 @@ export type HydratedPackageEntities = {
   photos: Record<string, PhotoEntity>
   patches: Record<string, PatchEntity>
   detections: Record<string, DetectionEntity>
+  /**
+   * Set when the project's night records didn't cover every patch (set up by an older
+   * build) and were completed from the patches' folders; the sessions list uses these.
+   */
+  completedHierarchyRecords?: { deployments: DeploymentRecord[]; cameraDays: CameraDayRecord[] }
 }
 
 function syntheticPhotoId(params: { patch: PatchRecord; patchSourcesById: Record<string, PatchSourceRecord> }): string {
@@ -268,7 +274,7 @@ export function hydratePackageEntities(params: {
     if (source.patch_id) patchSourcesById[source.patch_id] = source
   }
 
-  const hierarchyRecords = flatPatchImages
+  const recordHierarchy = flatPatchImages
     ? {
         deployments: [] as DeploymentRecord[],
         cameraDays: [{ camera_day_id: defaultLeafCameraDayId(datasetId), night_date: FLAT_PATCH_IMAGES_LEAF_LABEL }],
@@ -279,6 +285,21 @@ export function hydratePackageEntities(params: {
       })
       ? buildDeploymentAndCameraDayRecords({ datasetId, patches })
       : { deployments: params.deployments, cameraDays: params.cameraDays }
+
+  // Every patch is shown in its own night: records from an older build that name
+  // nights differently are completed from the patches' folders.
+  const completed = flatPatchImages
+    ? undefined
+    : completeHierarchyRecordsFromPatches({ datasetId, ...recordHierarchy, patches, recordPatches: params.patches })
+  if (completed?.uncoveredPatches) {
+    console.warn('🌀 hydratePackageEntities: night records completed from patch folders', {
+      datasetId,
+      uncoveredPatches: completed.uncoveredPatches,
+      addedNights: completed.addedNights,
+      nights: completed.cameraDays.length,
+    })
+  }
+  const hierarchyRecords = completed ?? recordHierarchy
 
   const hierarchy = flatPatchImages
     ? buildFlatLeafHierarchyFromRecords({ datasetId, cameraDays: hierarchyRecords.cameraDays })
@@ -391,6 +412,9 @@ export function hydratePackageEntities(params: {
     photos,
     patches: patchesOut,
     detections,
+    ...(completed?.uncoveredPatches
+      ? { completedHierarchyRecords: { deployments: completed.deployments, cameraDays: completed.cameraDays } }
+      : {}),
   }
 }
 

@@ -242,9 +242,13 @@ async function runAddNewNights(params: {
     })
   } catch (err) {
     console.warn('🚨 checkForNewNights: merge failed', err)
+    const message = err instanceof Error ? err.message : 'Unknown error.'
     toast.error('Could not add the new sessions', {
       id: NEW_NIGHTS_TOAST_ID,
-      description: err instanceof Error ? err.message : 'Unknown error.',
+      // The setup wording ("Pick a folder…") doesn't fit here: the folders were found.
+      description: message.startsWith('No patches found')
+        ? `The patch images their detections point to aren't in ${previewList(folders.map(nightName))}. Running Mothbot Process on those sessions again should recreate them.`
+        : message,
       duration: Infinity,
       action: undefined,
     })

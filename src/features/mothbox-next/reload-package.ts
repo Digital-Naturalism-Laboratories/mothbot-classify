@@ -253,7 +253,8 @@ export async function applyLoadedPackageToStores(params: {
     patchSources: loaded.patchSources,
     deployments: loaded.deployments,
     cameraDays: loaded.cameraDays,
-    normalized,
+    // The sessions list shows the same nights the patches were put in.
+    normalized: hydrated.completedHierarchyRecords ? { ...normalized, ...hydrated.completedHierarchyRecords } : normalized,
   })
 
   restoreSpeciesListSelectionFromPackage({

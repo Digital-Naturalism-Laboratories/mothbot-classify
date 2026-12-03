@@ -35,8 +35,8 @@
 
 ## Language
 **Dataset**:
-A collection of patches to classify, plus any optional context layers needed for provenance, organization, collaboration, and export.
-_Avoid_: using "project" when the important concept is the scientific/classification dataset.
+The older word for a **project**. Code and file names still use it (`dataset.json`, `datasetID`, `/datasets/` routes, many module names); the concept is the project.
+_Avoid_: "dataset" in new screens and prose; say project.
 
 **Dataset Package**:
 A portable, inspectable folder representation of a dataset for upload, transfer, import, or collaboration. It may include source assets, canonical patch images, normalized records, classifications, and exports.
@@ -59,18 +59,26 @@ The canonical app-facing patch image layer at `01_patches/`. Images here may be 
 _Avoid_: treating `01_patches/` as the original scientific source; provenance belongs in `02_records/patch-sources.ndjson`.
 
 **Project**:
-The app/workspace container that currently maps most closely to a dataset in the filesystem and UI.
-_Avoid_: assuming it always means a single site, deployment, or night.
+A collection of data someone wants to process and share with others. On disk it is the folder that holds `_processed`: in `AndyData/Alaska/_processed/`, the project is `Alaska`. Its records live in `<project>/_processed/` (`dataset.json`, `02_records/`, `03_classifications/`), so sharing `_processed` shares the whole project; full-size photos are optional. Projects can be split (lower folders become projects) and merged (a higher folder becomes the project). Ontology: Project.
+_Avoid_: treating a folder inside `_processed` as a project of its own (older setups kept one package per folder there; Classify combines them); assuming a project is one site, deployment or session.
+
+**Session Folder**:
+The deepest folder in a project whose name ends in a date (`2026-08-11` or `superDorada_2026-08-11`); no folder inside it has a date in its name. The photos directly inside it are one session's captures; folders inside it (reference photos, notes) are not sessions and their photos are not captures. A dated folder that holds dated folders is not a session folder (`greencabin_mataYegua_2026-06-03` holding `metaYegua_2026-06-06`). This is a Mothbox-tools rule, not an ontology term; plan: `plan-session-folders.md`.
+_Avoid_: treating any folder that holds photos as a session.
+
+**Session**:
+A period someone wants to study inside a deployment; for Mothbox data, by default one night from noon to 11:59 the next morning. Written in Process's `_processed/<deployment>/sessions.json` and Classify's `02_records/sessions.ndjson`; people can edit them. By default one session folder holds one session. Ontology: Session.
+_Avoid_: "night" in new screens (older code still says night; see **Night**).
 
 **Deployment**:
-A first-class fieldwork context for hardware-capture datasets: a device deployed at a site over a span of nights.
-_Avoid_: assuming every dataset has deployments; pure image datasets may have none.
+Fieldwork: a device left at a site until someone retrieves it, holding one or more sessions. On disk it is named by the folders between the project and its session folders: `Tucson/Cactus/superDorada_2026-08-11` → `Cactus`; `Datasets/Alaska/greencabin_mataYegua_2026-06-03/metaYegua_2026-06-06` → `Alaska~greencabin_mataYegua_2026-06-03` (two or more folders are joined with `~`). A session folder directly inside the project is its own deployment, named after it. Ontology: Deployment.
+_Avoid_: assuming every project has deployments; patch-images-only projects may have none.
 
 **Site**:
 The real-world location where a deployment happens; current folder structures may not capture site as a distinct path segment and may encode it in names instead.
 
 **Night**:
-A Mothbox-specific grouping of photos and patches captured by one device during one night; useful for browsing and batching, but not a required dataset layer.
+The older name for a Mothbox **session** (one device, one night). Still in code and records (`camera_day_id`, `nightDate`, the night view, `routes/5.night/`); screens say session.
 
 **Camera Day**:
 One device operating for one night; ten devices in one night equals ten camera days.
@@ -111,20 +119,23 @@ _Avoid_: calling these "auto identified" or showing machine taxonomy sidebars wh
 - Shared/workgroup **adapters** belong one level above individual dataset packages when the same source format is reused across datasets.
 - **Derived media** plus `02_records/` and `03_classifications/` is the lightweight substrate that travels between Mothbox Classify users.
 - Lightweight or cloud uploads should prefer derived substrate over raw photos; raw photos can be too large to transfer routinely.
-- **Deployment**, **site**, **night**, and **camera day** are optional for generic patch datasets and central for hardware-capture datasets.
+- On disk: **project** folder › any organising folders › **session folder** › photos. The folders above a session folder name its **deployment**.
+- **Deployment**, **site**, **session**, and **camera day** are optional for generic patch projects and central for hardware-capture projects.
 - **Patch** is the human work unit; **raw photo** and **legacy bot detection JSON** are optional patch sources.
 - **Patch-images-only** datasets have patches and detection stubs only; machine taxonomy UI appears only when legacy bot JSON or bot classifications supply labels.
 - **Classification** belongs to a **patch** and may be exchanged between collaborators independently of raw photos.
-- **Deployment** happens at a **site** and contributes one or more **nights** only for Mothbox-style acquisition datasets.
+- **Deployment** happens at a **site** and contributes one or more **sessions** only for Mothbox-style acquisition projects.
 - `03_classifications/{classifier}.ndjson` records per-classifier claims; `02_records/current-classifications.ndjson` records the current resolved classification per patch.
 - Adapter output must be deterministic enough that rerunning it on unchanged sources does not create new patch identities.
 - `02_records/patch-sources.ndjson` should retain traces back to original source paths/IDs even when those files are absent on a collaborator's computer.
 
 ## Flagged Ambiguities
-- "Project" and "dataset" are currently close together. Use **dataset** for scientific/classification scope and **project** for app/filesystem container unless code requires the existing term.
+- "Project" replaced "dataset" (ontology decision, 2026-11-22). Code names still say dataset; don't rename them just for wording.
+- **Session folder** rule vs code: Process and Classify still treat any folder that holds photos (Classify: any folder holding `_botdetection.json` files) as a session. That's the same folder unless a session folder holds a sub-folder of photos. Planned change: `plan-session-folders.md`.
+- Folder layout (which folder is the project, where `_processed` lives, which folders are sessions) is documented here, not in the ontology; the ontology keeps only the general terms.
 - "Accept" has been used to mean generic approval and order-level human review. Verify the current code path before naming new data fields around it.
 - "Site" may be a domain concept even when not represented as a folder. Do not assume folder depth fully captures the scientific hierarchy.
-- "Deployment" and "night" are useful for Mothbox monitoring datasets but must not be treated as mandatory for all patch classification datasets.
+- "Deployment" and "session" are useful for Mothbox monitoring projects but must not be treated as mandatory for all patch classification projects.
 - "Detection" is overloaded. Use **legacy bot detection** for existing `_botdetection.json` files, **patch source** for crop/source lineage, and **classification** for taxonomic claims.
 - "Patch folder" and **patch** are different concepts. A patch can be a canonical record even when its image is stored in a source package or generated derived-media folder.
 - "Source" and **substrate** are related but not identical. Source is the native input layer; substrate is the standardized transferable base needed for classification.

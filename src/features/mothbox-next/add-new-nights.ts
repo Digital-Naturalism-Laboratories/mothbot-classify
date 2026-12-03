@@ -16,6 +16,7 @@ import { fileKeyStyleOfManifestText, type FileKeyStyle } from './file-keys'
 import type { DinalabAdapterIO, DinalabAdapterSourceIO } from './adapters/dinalab-mothbox-v1/adapter-io'
 import { buildDinalabMothboxV1Records } from './adapters/dinalab-mothbox-v1/build-dinalab-adapter-records'
 import { PATCH_MEASUREMENTS_RECORD } from './patch-measurements'
+import { readLegacyDetectionShapes } from './legacy-detection-file'
 import type { PackageSourceLayout } from '~/features/data-flow/1.ingest/resolve-package-source-layout'
 import {
   appendNdjsonRows,
@@ -90,7 +91,13 @@ export async function detectNewNightFolders(io: DinalabAdapterIO): Promise<NewNi
     .map((row) => row?.asset_path)
     .filter((path): path is string => typeof path === 'string' && !!path)
 
-  const newNightFolders = findUningestedNightFolders({ botDetectionPaths, existingAssetPaths })
+  // A night whose photos had no detections never gets a patch, so it would be offered
+  // as new on every open and fail to add. Only folders with a detection count.
+  const pathsByFolder = groupPathsByFolder(botDetectionPaths)
+  const newNightFolders: string[] = []
+  for (const folder of findUningestedNightFolders({ botDetectionPaths, existingAssetPaths })) {
+    if (await folderHasDetections(io, pathsByFolder.get(folder) ?? [])) newNightFolders.push(folder)
+  }
 
   // Which detectors the records already hold, per ingested night folder.
   const knownDetectorsByFolder = new Map<string, Set<string>>()
@@ -106,7 +113,7 @@ export async function detectNewNightFolders(io: DinalabAdapterIO): Promise<NewNi
 
   // Sample the current detections of each ingested night to learn its detector.
   const onDiskDetectorsByFolder = new Map<string, Set<string>>()
-  for (const [folder, paths] of groupPathsByFolder(botDetectionPaths)) {
+  for (const [folder, paths] of pathsByFolder) {
     if (!knownDetectorsByFolder.has(folder)) continue // a brand-new night; handled above
     const detectors = new Set<string>()
     for (const path of paths.slice(0, DETECTOR_SAMPLE_PER_FOLDER)) {
@@ -130,6 +137,25 @@ export async function detectNewNightFolders(io: DinalabAdapterIO): Promise<NewNi
 
   const folders = [...new Set([...newNightFolders, ...newRunFolders.map((entry) => entry.folder)])].sort()
   return { folders, newNightFolders, newRunFolders, currentDetectorByNight }
+}
+
+/** Reads a folder's detection files a few at a time until one holds a detection. */
+async function folderHasDetections(io: DinalabAdapterIO, paths: string[]): Promise<boolean> {
+  const BATCH = 8
+  for (let start = 0; start < paths.length; start += BATCH) {
+    const counts = await Promise.all(
+      paths.slice(start, start + BATCH).map(async (path) => {
+        try {
+          return readLegacyDetectionShapes(await io.source.readText(path)).length
+        } catch {
+          // Unreadable or malformed: let the merge report it rather than hide the night.
+          return 1
+        }
+      }),
+    )
+    if (counts.some((count) => count > 0)) return true
+  }
+  return false
 }
 
 /** Wraps the source IO so `findFiles` only sees files inside `folders`. */
