@@ -43,7 +43,12 @@ export type HydratedPackageEntities = {
    * Set when the project's night records didn't cover every patch (set up by an older
    * build) and were completed from the patches' folders; the sessions list uses these.
    */
-  completedHierarchyRecords?: { deployments: DeploymentRecord[]; cameraDays: CameraDayRecord[] }
+  completedHierarchyRecords?: {
+    deployments: DeploymentRecord[]
+    cameraDays: CameraDayRecord[]
+    /** Each patch's deployment and night as shown. */
+    patches: Array<Pick<PatchRecord, 'patch_id' | 'deployment_id' | 'camera_day_id'>>
+  }
 }
 
 function syntheticPhotoId(params: { patch: PatchRecord; patchSourcesById: Record<string, PatchSourceRecord> }): string {
@@ -188,6 +193,60 @@ function buildFlatLeafHierarchyFromRecords(params: { datasetId: string; cameraDa
   }
 }
 
+/**
+ * The project's patches with the deployment and night their folders give them, as
+ * opening the project shows them. Rewriting a project's night records uses the same
+ * reading, so the files end up saying what Classify shows.
+ */
+export function patchesNamedByFolders(params: {
+  datasetId: string
+  manifest: import('./dataset-manifest').MothboxNextDatasetManifest
+  patches: PatchRecord[]
+  patchSources: PatchSourceRecord[]
+  cameraDays: CameraDayRecord[]
+  legacySourceRootName?: string
+  indexedPaths?: string[]
+}): PatchRecord[] {
+  const { datasetId, manifest, patchSources, cameraDays, legacySourceRootName, indexedPaths } = params
+  const recordPatches = params.patches
+  let patches = patchSources.length
+    ? enrichPatchesFromPatchSources({
+        patches: recordPatches,
+        patchSources,
+        datasetId,
+        legacySourceRootName,
+        indexedPaths,
+        namedByPath: manifest.deployment_naming === 'path',
+      })
+    : recordPatches
+
+  // Check the naming against the project's own night records: when reading the paths
+  // as an older wrapped layout files patches under nights the records don't have, and
+  // naming them by their folders does match (a project combined before dataset.json
+  // said so), use the folder names.
+  // (Not for older packages whose night records are known to be wrong and are rebuilt
+  // from the paths on purpose.)
+  if (
+    patchSources.length &&
+    manifest.deployment_naming !== 'path' &&
+    cameraDays.length &&
+    !packageNeedsWrappedDeploymentHierarchyRepair(recordPatches)
+  ) {
+    const known = new Set(cameraDays.map((cameraDay) => cameraDay.camera_day_id))
+    const matching = (list: PatchRecord[]) => {
+      let n = 0
+      for (const patch of list) if (patch.camera_day_id && known.has(patch.camera_day_id)) n++
+      return n
+    }
+    const matched = matching(patches)
+    if (matched < patches.length) {
+      const byFolders = enrichPatchesFromPatchSources({ patches: recordPatches, patchSources, datasetId, indexedPaths, namedByPath: true })
+      if (matching(byFolders) === byFolders.length) patches = byFolders
+    }
+  }
+  return patches
+}
+
 export function hydratePackageEntities(params: {
   datasetId: string
   manifest: import('./dataset-manifest').MothboxNextDatasetManifest
@@ -218,41 +277,15 @@ export function hydratePackageEntities(params: {
     indexedPaths,
   } = params
 
-  let patches = patchSources.length
-    ? enrichPatchesFromPatchSources({
-        patches: params.patches,
-        patchSources,
-        datasetId,
-        legacySourceRootName,
-        indexedPaths,
-        namedByPath: manifest.deployment_naming === 'path',
-      })
-    : params.patches
-
-  // Check the naming against the project's own night records: when reading the paths
-  // as an older wrapped layout files patches under nights the records don't have, and
-  // naming them by their folders does match (a project combined before dataset.json
-  // said so), use the folder names.
-  // (Not for older packages whose night records are known to be wrong and are rebuilt
-  // from the paths on purpose.)
-  if (
-    patchSources.length &&
-    manifest.deployment_naming !== 'path' &&
-    params.cameraDays.length &&
-    !packageNeedsWrappedDeploymentHierarchyRepair(params.patches)
-  ) {
-    const known = new Set(params.cameraDays.map((cameraDay) => cameraDay.camera_day_id))
-    const matching = (list: PatchRecord[]) => {
-      let n = 0
-      for (const patch of list) if (patch.camera_day_id && known.has(patch.camera_day_id)) n++
-      return n
-    }
-    const matched = matching(patches)
-    if (matched < patches.length) {
-      const byFolders = enrichPatchesFromPatchSources({ patches: params.patches, patchSources, datasetId, indexedPaths, namedByPath: true })
-      if (matching(byFolders) === byFolders.length) patches = byFolders
-    }
-  }
+  let patches = patchesNamedByFolders({
+    datasetId,
+    manifest,
+    patches: params.patches,
+    patchSources,
+    cameraDays: params.cameraDays,
+    legacySourceRootName,
+    indexedPaths,
+  })
 
   const flatPatchImages = isPatchImagesOnlyPackage({
     manifest,
@@ -413,7 +446,13 @@ export function hydratePackageEntities(params: {
     patches: patchesOut,
     detections,
     ...(completed?.uncoveredPatches
-      ? { completedHierarchyRecords: { deployments: completed.deployments, cameraDays: completed.cameraDays } }
+      ? {
+          completedHierarchyRecords: {
+            deployments: completed.deployments,
+            cameraDays: completed.cameraDays,
+            patches: patches.map(({ patch_id, deployment_id, camera_day_id }) => ({ patch_id, deployment_id, camera_day_id })),
+          },
+        }
       : {}),
   }
 }

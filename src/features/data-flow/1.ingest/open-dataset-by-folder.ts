@@ -80,6 +80,9 @@ export async function openDatasetByFolderName(params: {
       console.warn('🌀 openDatasetByFolderName: new-night check failed', error)
       return 0
     })
+    // Record files from an older build that name deployments differently: offer to update them.
+    const { offerNightRecordsUpdate } = await import('./update-night-records')
+    offerNightRecordsUpdate({ folderName })
     const { checkForMeasurementsInOpenPackage } = await import('./check-for-measurements')
     await checkForMeasurementsInOpenPackage().catch((error) => {
       console.warn('🌀 openDatasetByFolderName: measurements check failed', error)

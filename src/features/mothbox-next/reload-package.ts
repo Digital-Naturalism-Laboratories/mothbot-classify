@@ -8,7 +8,7 @@ import { photosStore } from '~/stores/entities/photos'
 import { patchesStore } from '~/stores/entities/5.patches'
 import { detectionsStore } from '~/stores/entities/detections'
 import { mothboxNextPackageStore } from './active-package'
-import { hydratePackageEntities } from './hydration-bridge'
+import { hydratePackageEntities, patchesNamedByFolders } from './hydration-bridge'
 import { loadMothboxNextPackageData, type LoadedMothboxNextPackage } from './load-package-data'
 import type { PackageDataAccess } from './load-package-data'
 import type { PackageTextWriter } from './persist/persist-human-classifications'
@@ -30,6 +30,7 @@ import { rebuildLeafGroupSummariesFromDetections } from './rebuild-night-summari
 import { speciesListsStore } from '~/features/data-flow/2.identify/species-list.store'
 import { resolveLegacySourceRootForPackage } from './adapters/dinalab-mothbox-v1/derive-dinalab-hierarchy'
 import { applyActiveHierarchyFromPackageRecords } from './apply-package-hierarchy'
+import { outdatedNightRecordsStore } from './rewrite-night-records'
 import { normalizeFlatPatchImagesRecords } from './normalize-flat-patch-images-records'
 
 export async function reloadActivePackageFromWriter(params: {
@@ -231,6 +232,38 @@ export async function applyLoadedPackageToStores(params: {
     indexedPaths: sourceResolutionIndexed.map((file) => file.path),
   })
 
+  // Record files from an older build that name deployments and nights differently from
+  // the folders: offered for rewriting once the project is open.
+  const completed = hydrated.completedHierarchyRecords
+  outdatedNightRecordsStore.set(
+    completed
+      ? {
+          datasetId: loaded.manifest.dataset_id,
+          plan: {
+            byPatch: new Map(
+              completed.patches
+                .filter((patch) => patch.deployment_id && patch.camera_day_id)
+                .map((patch) => [patch.patch_id, { deploymentId: patch.deployment_id!, cameraDayId: patch.camera_day_id! }]),
+            ),
+            deployments: completed.deployments,
+            cameraDays: completed.cameraDays,
+          },
+          deploymentsInFiles: loaded.deployments.length,
+          nightsInFiles: loaded.cameraDays.length,
+          nightsShownFor: (patches, cameraDays) =>
+            patchesNamedByFolders({
+              datasetId: loaded.manifest.dataset_id,
+              manifest: { ...loaded.manifest, hierarchy: normalized.hierarchy },
+              patches,
+              patchSources: loaded.patchSources,
+              cameraDays,
+              legacySourceRootName,
+              indexedPaths: sourceResolutionIndexed.map((file) => file.path),
+            }),
+        }
+      : null,
+  )
+
   projectsStore.set(hydrated.projects)
   sitesStore.set(hydrated.sites)
   deploymentsStore.set(hydrated.deployments)
@@ -254,7 +287,7 @@ export async function applyLoadedPackageToStores(params: {
     deployments: loaded.deployments,
     cameraDays: loaded.cameraDays,
     // The sessions list shows the same nights the patches were put in.
-    normalized: hydrated.completedHierarchyRecords ? { ...normalized, ...hydrated.completedHierarchyRecords } : normalized,
+    normalized: completed ? { ...normalized, deployments: completed.deployments, cameraDays: completed.cameraDays } : normalized,
   })
 
   restoreSpeciesListSelectionFromPackage({

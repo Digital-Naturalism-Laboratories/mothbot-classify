@@ -89,12 +89,13 @@ async function listPackageFiles(dir: DirectoryHandleWithIter): Promise<string[]>
   return paths
 }
 
-function backupStamp(now = new Date()) {
+/** A backup folder name, e.g. `combine-20261128-093600`. */
+export function backupStamp(now = new Date(), kind = 'combine') {
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `combine-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  return `${kind}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
 }
 
-async function readBytes(dir: FileSystemDirectoryHandleLike, path: string): Promise<Uint8Array> {
+export async function readBytes(dir: FileSystemDirectoryHandleLike, path: string): Promise<Uint8Array> {
   return new Uint8Array(await (await readFileBlob(dir, path)).arrayBuffer())
 }
 
@@ -105,7 +106,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array) {
 }
 
 /** Writes *bytes* to *path* and reads them back; throws if the copy differs. */
-async function writeChecked(dir: FileSystemDirectoryHandleLike, path: string, bytes: Uint8Array, what: string) {
+export async function writeChecked(dir: FileSystemDirectoryHandleLike, path: string, bytes: Uint8Array, what: string) {
   await writeBlobFile(dir, path, new Blob([bytes]))
   if (!sameBytes(await readBytes(dir, path), bytes)) throw new Error(`The copy of ${what} could not be checked.`)
 }

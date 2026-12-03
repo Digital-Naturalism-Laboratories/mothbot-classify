@@ -63,7 +63,7 @@ A collection of data someone wants to process and share with others. On disk it 
 _Avoid_: treating a folder inside `_processed` as a project of its own (older setups kept one package per folder there; Classify combines them); assuming a project is one site, deployment or session.
 
 **Session Folder**:
-The deepest folder in a project whose name ends in a date (`2026-08-11` or `superDorada_2026-08-11`); no folder inside it has a date in its name. The photos directly inside it are one session's captures; folders inside it (reference photos, notes) are not sessions and their photos are not captures. A dated folder that holds dated folders is not a session folder (`greencabin_mataYegua_2026-06-03` holding `metaYegua_2026-06-06`). This is a Mothbox-tools rule, not an ontology term; plan: `plan-session-folders.md`.
+The deepest folder in a project whose name ends in a date (`2026-08-11` or `superDorada_2026-08-11`); no folder inside it has a date in its name. Also any folder someone marks as a session folder by hand in Process (saved in `_processed/session-folders.json`), for folders without a date. The photos directly inside it are one session's captures; folders inside it (reference photos, notes) are not sessions and their photos are not captures. A dated folder that holds dated folders is not a session folder (`greencabin_mataYegua_2026-06-03` holding `metaYegua_2026-06-06`). This is a Mothbox-tools rule, not an ontology term; agreed 2026-12-03, plan: `plan-session-folders.md`.
 _Avoid_: treating any folder that holds photos as a session.
 
 **Session**:
@@ -71,11 +71,14 @@ A period someone wants to study inside a deployment; for Mothbox data, by defaul
 _Avoid_: "night" in new screens (older code still says night; see **Night**).
 
 **Deployment**:
-Fieldwork: a device left at a site until someone retrieves it, holding one or more sessions. On disk it is named by the folders between the project and its session folders: `Tucson/Cactus/superDorada_2026-08-11` → `Cactus`; `Datasets/Alaska/greencabin_mataYegua_2026-06-03/metaYegua_2026-06-06` → `Alaska~greencabin_mataYegua_2026-06-03` (two or more folders are joined with `~`). A session folder directly inside the project is its own deployment, named after it. Ontology: Deployment.
-_Avoid_: assuming every project has deployments; patch-images-only projects may have none.
+Fieldwork: one device set up in one place, left unmoved, then collected; it holds one or more sessions. On disk it is the folder that directly holds session folders, and its name is that folder's name, exactly: `Aquabugs/frijoles_1/Aquabugs_AB25_prizeViper_2026-11-07/prizeViper_2026-11-07` → `Aquabugs_AB25_prizeViper_2026-11-07`; `Alaska/greencabin_mataYegua_2026-06-03/metaYegua_2026-06-06` → `greencabin_mataYegua_2026-06-03`; `Tucson/DesertHouse/Cactus/superDorada_2026-08-11` → `Cactus`. A session folder directly inside the project is its own deployment, named after it. Its id is its path inside the project with folders joined by `~` (`frijoles_1~Aquabugs_AB25_prizeViper_2026-11-07`), so same-named deployment folders in different folders stay apart. Ontology: Deployment.
+_Avoid_: assuming every project has deployments (patch-images-only projects may have none); calling an organising folder a deployment; reading a site, device or date out of the folder name.
+
+**Organising Folder**:
+A folder between the project and its deployment folders (`frijoles_1`, `DesertHouse`): people arrange projects with them however they like. Shown as folders, never as deployments or sites.
 
 **Site**:
-The real-world location where a deployment happens; current folder structures may not capture site as a distinct path segment and may encode it in names instead.
+The real-world location where a deployment happens. Comes from the field sheet or photo metadata, never from folder names (decided 2026-12-03: guesses read `greencabin_mataYegua_2026-06-03` as site `mataYegua`, which is the device).
 
 **Night**:
 The older name for a Mothbox **session** (one device, one night). Still in code and records (`camera_day_id`, `nightDate`, the night view, `routes/5.night/`); screens say session.
@@ -119,7 +122,7 @@ _Avoid_: calling these "auto identified" or showing machine taxonomy sidebars wh
 - Shared/workgroup **adapters** belong one level above individual dataset packages when the same source format is reused across datasets.
 - **Derived media** plus `02_records/` and `03_classifications/` is the lightweight substrate that travels between Mothbox Classify users.
 - Lightweight or cloud uploads should prefer derived substrate over raw photos; raw photos can be too large to transfer routinely.
-- On disk: **project** folder › any organising folders › **session folder** › photos. The folders above a session folder name its **deployment**.
+- On disk: **project** folder › any **organising folders** › **deployment** folder › **session folder** › photos. Photos anywhere else (maps, site photos, a session folder's sub-folders) aren't captures.
 - **Deployment**, **site**, **session**, and **camera day** are optional for generic patch projects and central for hardware-capture projects.
 - **Patch** is the human work unit; **raw photo** and **legacy bot detection JSON** are optional patch sources.
 - **Patch-images-only** datasets have patches and detection stubs only; machine taxonomy UI appears only when legacy bot JSON or bot classifications supply labels.
@@ -131,7 +134,8 @@ _Avoid_: calling these "auto identified" or showing machine taxonomy sidebars wh
 
 ## Flagged Ambiguities
 - "Project" replaced "dataset" (ontology decision, 2026-11-22). Code names still say dataset; don't rename them just for wording.
-- **Session folder** rule vs code: Process and Classify still treat any folder that holds photos (Classify: any folder holding `_botdetection.json` files) as a session. That's the same folder unless a session folder holds a sub-folder of photos. Planned change: `plan-session-folders.md`.
+- **Session folder** and **deployment** rules vs code: Process and Classify still treat any folder that holds photos (Classify: any folder holding `_botdetection.json` files) as a session. Classify still guesses site, device and date from deployment folder names (`parseDinalabDeploymentFolderName`) and labels deployments with them. Planned change: `plan-session-folders.md`.
+- Projects set up before 2026-11-28 named a `stream/deployment/night` layout's deployment after the top folder. Opening them shows the folder-named deployments anyway; their record files are rewritten on request (with a backup).
 - Folder layout (which folder is the project, where `_processed` lives, which folders are sessions) is documented here, not in the ontology; the ontology keeps only the general terms.
 - "Accept" has been used to mean generic approval and order-level human review. Verify the current code path before naming new data fields around it.
 - "Site" may be a domain concept even when not represented as a folder. Do not assume folder depth fully captures the scientific hierarchy.
