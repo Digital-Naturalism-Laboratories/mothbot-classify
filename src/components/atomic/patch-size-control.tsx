@@ -5,8 +5,11 @@ import { LabeledSliderControl } from '~/components/atomic/labeled-slider-control
 
 export const patchColumnsStore = atom<number>(7)
 
+/** The most grid columns the slider offers (the grid itself allows up to 24). */
+export const MAX_PATCH_COLUMNS = 14
+
 export function setPatchColumns(value: number) {
-  const clamped = Math.max(1, Math.min(12, Math.round(value || 1)))
+  const clamped = Math.max(1, Math.min(MAX_PATCH_COLUMNS, Math.round(value || 1)))
   patchColumnsStore.set(clamped)
 }
 
@@ -29,7 +32,7 @@ export function PatchSizeControl(props: PatchSizeControlProps) {
         value={value}
         sliderValue={columns}
         min={1}
-        max={12}
+        max={MAX_PATCH_COLUMNS}
         step={1}
         onChange={setPatchColumns}
       />
