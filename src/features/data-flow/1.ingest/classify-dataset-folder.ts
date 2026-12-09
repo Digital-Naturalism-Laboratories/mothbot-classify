@@ -4,7 +4,7 @@ import { normalizeIngestRelativePath, PACKAGE_ARCHIVE_DIR } from './reserved-pat
 import type { FileSystemDirectoryHandleLike } from '~/utils/fs-directory-handle'
 
 
-export const RESERVED_DATASETS_CHILD_NAMES = new Set(['species', '_processed'])
+export const RESERVED_DATASETS_CHILD_NAMES = new Set(['species', '_processed', '_backups'])
 
 export type DatasetFolderKind =
   | 'package'
@@ -12,6 +12,8 @@ export type DatasetFolderKind =
   | 'source-only'
   | 'mothbox-processed'
   | 'mothbox-processed-sibling'
+  /** A project that keeps its own `_processed` folder; the package goes inside it (see project-folder.ts). */
+  | 'mothbox-project'
   | 'ami'
   | 'skip'
 

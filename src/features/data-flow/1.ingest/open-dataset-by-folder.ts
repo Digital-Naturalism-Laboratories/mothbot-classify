@@ -1,7 +1,9 @@
 import { toast } from 'sonner'
+import { isCombiningProjectsStore } from './combine-projects'
 import { requireDatasetsFolderHandle } from './datasets-folder-handle'
 import { openMothboxNextPackageFromHandle } from './open-mothbox-next-package'
 import { datasetsRegistryStore } from '~/stores/datasets-registry'
+import { originalSourcePathForPackage } from './project-folder'
 import type { FileSystemDirectoryHandleLike } from '~/features/mothbox-next/adapters/dinalab-mothbox-v1/browser-adapter-io'
 
 type DirectoryHandleWithIter = FileSystemDirectoryHandleLike & {
@@ -13,9 +15,14 @@ export async function openDatasetByFolderName(params: {
   showSuccessToast?: boolean
 }): Promise<boolean> {
   const { folderName, showSuccessToast } = params
+  // Edits made while records are being combined would land in files the combine removes.
+  if (isCombiningProjectsStore.get()) {
+    toast.info('Combining records', { description: `Open ${folderName} once combining has finished.` })
+    return false
+  }
   const root = (await requireDatasetsFolderHandle({ mode: 'read' })) as DirectoryHandleWithIter | null
   if (!root) {
-    toast.error('Datasets folder is not set.')
+    toast.error('Projects folder is not set.')
     return false
   }
 
@@ -38,7 +45,7 @@ export async function openDatasetByFolderName(params: {
   }
 
   if (!subdir) {
-    toast.error(`Could not open dataset folder “${folderName}”.`)
+    toast.error(`Could not open project folder “${folderName}”.`)
     return false
   }
 
@@ -46,18 +53,23 @@ export async function openDatasetByFolderName(params: {
   // (e.g. _processed/night5_6), the display folder itself (night5_6) is the
   // original source location, which may still hold full-size source photos
   // not included in the package's _processed mirror.
+  // For a project with its own _processed (packagePath `<project>/_processed`), the
+  // photos are in the project folder around it.
   let originalSourceHandle: FileSystemDirectoryHandleLike | undefined
-  if (registryEntry?.packagePath && registryEntry.packagePath !== folderName) {
+  const originalSourcePath = originalSourcePathForPackage({ folderName, packagePath: registryEntry?.packagePath })
+  if (originalSourcePath !== undefined) {
     try {
-      originalSourceHandle = await (root as DirectoryHandleWithIter)?.getDirectoryHandle?.(folderName, {
-        create: false,
-      })
+      let current: FileSystemDirectoryHandleLike | undefined = root
+      for (const segment of originalSourcePath.split('/').filter(Boolean)) {
+        current = await (current as DirectoryHandleWithIter)?.getDirectoryHandle?.(segment, { create: false })
+      }
+      originalSourceHandle = current
     } catch {
       originalSourceHandle = undefined
     }
   }
 
-  const opened = await openMothboxNextPackageFromHandle(subdir, { showSuccessToast, originalSourceHandle })
+  const opened = await openMothboxNextPackageFromHandle(subdir, { showSuccessToast, originalSourceHandle, folderName })
 
   // Mothbot Process can add night folders to a package without updating its
   // records, so check once the package is actually open. Read-only; the user
@@ -68,6 +80,9 @@ export async function openDatasetByFolderName(params: {
       console.warn('🌀 openDatasetByFolderName: new-night check failed', error)
       return 0
     })
+    // Record files from an older build that name deployments differently: offer to update them.
+    const { offerNightRecordsUpdate } = await import('./update-night-records')
+    offerNightRecordsUpdate({ folderName })
     const { checkForMeasurementsInOpenPackage } = await import('./check-for-measurements')
     await checkForMeasurementsInOpenPackage().catch((error) => {
       console.warn('🌀 openDatasetByFolderName: measurements check failed', error)

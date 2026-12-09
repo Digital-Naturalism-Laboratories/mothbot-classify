@@ -19,6 +19,8 @@ import { deriveTaxonNameFromDetection } from '~/models/taxonomy/extract'
 import { getProjectIdFromNightId } from '~/utils/paths'
 import { ImageWithDownloadName } from '~/components/atomic/image-with-download-name'
 import { buildDetectionPolygonPoints } from '~/models/detection-overlay'
+import { formatNonTargetLabel } from '~/models/non-target'
+import { IdentificationHistory } from './identification-history'
 
 export type PatchDetailDialogProps = {
   open: boolean
@@ -79,10 +81,14 @@ export function PatchDetailDialog(props: PatchDetailDialogProps) {
           <div className='space-y-4'>
             <h4 className='text-14 font-semibold text-neutral-800'>Detection</h4>
             <div>
-              <span className='font-medium'>Label:</span> {detection?.label ?? 'Unlabeled'}
+              <span className='font-medium'>Label:</span>{' '}
+              {detection?.isError ? formatNonTargetLabel(detection.label) : detection?.label ?? 'Unlabeled'}
             </div>
             <div>
-              <span className='font-medium'>Detected by:</span> {detection?.detectedBy ?? 'auto'}
+              <span className='font-medium'>Identified by:</span>{' '}
+              {detection?.detectedBy === 'user'
+                ? `person${detection.humanClassifierId ? ` (${detection.humanClassifierId})` : ''}`
+                : 'machine'}
             </div>
             <div>
               <span className='font-medium'>Score:</span> {detection?.score ?? '—'}
@@ -169,13 +175,16 @@ export function PatchDetailDialog(props: PatchDetailDialogProps) {
           <div className='space-y-4'>
             <h4 className='text-14 font-semibold text-neutral-800'>Links</h4>
             <div>
-              <span className='font-medium'>Night:</span> {patch?.leafGroupId ?? '—'}
+              <span className='font-medium'>Session:</span> {patch?.leafGroupId ?? '—'}
             </div>
             <div>
               <span className='font-medium'>Photo:</span> {patch?.photoId ?? '—'}
             </div>
             <div>
               <span className='font-medium'>Patch:</span> {patch?.name ?? '—'}
+            </div>
+            <div className='break-all'>
+              <span className='font-medium'>Occurrence:</span> {detection?.occurrenceId ?? patch?.id ?? '—'}
             </div>
             {patch?.originalBotDetectionPath ? (
               <div className='break-all'>
@@ -196,6 +205,8 @@ export function PatchDetailDialog(props: PatchDetailDialogProps) {
             })()}
           </div>
         </div>
+
+        <IdentificationHistory detection={detection} />
 
         <IdentifyDialog open={identifyOpen} onOpenChange={setIdentifyOpen} onSubmit={onIdentifySubmit} datasetId={projectId} />
       </DialogContent>
@@ -347,8 +358,14 @@ function SourcePhoto(props: { photo?: PhotoEntity; detection?: DetectionEntity }
   useEffect(() => { setNaturalSize(null) }, [photoUrl])
 
   const polygonPoints = useMemo(
-    () => buildDetectionPolygonPoints({ points: detection?.points }),
-    [detection?.points],
+    () =>
+      buildDetectionPolygonPoints({
+        points: detection?.points,
+        box: detection?.box,
+        imageWidth: naturalSize?.width,
+        imageHeight: naturalSize?.height,
+      }),
+    [detection?.points, detection?.box, naturalSize],
   )
   const showOverlay = !!photoUrl && !!polygonPoints && !!naturalSize
 
@@ -371,7 +388,7 @@ function SourcePhoto(props: { photo?: PhotoEntity; detection?: DetectionEntity }
             <div className='w-full h-[300px] rounded-md border border-black/10 bg-neutral-50 flex items-center justify-center p-16 text-center'>
               <p className='text-13 text-neutral-500'>
                 {sourceUnavailable
-                  ? 'Source image was not found in this dataset. It may only have been shared with the processed data, without the original source photos.'
+                  ? 'Source image was not found in this project. It may only have been shared with the processed data, without the original source photos.'
                   : 'No source photo linked to this patch.'}
               </p>
             </div>
@@ -431,7 +448,7 @@ function SourcePhoto(props: { photo?: PhotoEntity; detection?: DetectionEntity }
         </div>
         <div className='mt-4'>
           <span className='font-medium'>File path:</span>{' '}
-          {photo?.imageFile?.path ?? (sourceUnavailable ? 'Not available in this dataset' : '—')}
+          {photo?.imageFile?.path ?? (sourceUnavailable ? 'Not available in this project' : '—')}
         </div>
       </div>
     </div>

@@ -8,6 +8,8 @@ import { isDirectoryPickerAvailable, pickDirectoryHandle } from './directory-pic
 import type { FileSystemDirectoryHandleLike } from '~/features/mothbox-next/adapters/dinalab-mothbox-v1/browser-adapter-io'
 import { directoryHasDatasetManifest } from './dataset-manifest'
 import { finishDatasetsWorkspaceSetup } from './datasets-workspace-setup'
+import { describeFolderWithoutProject } from './project-folder'
+import { getLastScanSummary } from './scan-datasets-folder'
 
 export { requireDatasetsFolderHandle } from './datasets-folder-handle'
 
@@ -27,7 +29,7 @@ export async function pickDatasetsFolderHandle(): Promise<FileSystemDirectoryHan
 
   return pickDirectoryHandle({
     mode: 'readwrite',
-    title: 'datasets folder',
+    title: 'projects folder',
   })
 }
 
@@ -38,7 +40,7 @@ export async function pickDatasetsFolderHandle(): Promise<FileSystemDirectoryHan
 export async function setupDatasetsFolder(handle: FileSystemDirectoryHandleLike): Promise<boolean> {
   const granted = await ensureReadWritePermission(handle)
   if (!granted) {
-    toast.error('Write permission is required on the datasets folder.')
+    toast.error('Write permission is required on the projects folder.')
     return false
   }
 
@@ -51,15 +53,30 @@ export async function setupDatasetsFolder(handle: FileSystemDirectoryHandleLike)
     speciesFileCount = setup.speciesFileCount
   } catch (err) {
     console.warn('🚨 setupDatasetsFolder: workspace setup failed', err)
-    toast.error('Datasets folder saved, but scanning packages failed. Try reopening the folder.')
+    toast.error('Projects folder saved, but scanning packages failed. Try reopening the folder.')
     return false
   }
 
-  toast.success('Datasets folder set', {
+  // Nothing to open: say what to pick instead (the browser can't look above this folder).
+  const found = getLastScanSummary()
+  if (found.projectCount === 0 && found.pendingCount === 0) {
+    if (found.unprocessedProjectName) {
+      toast.warning(`“${found.unprocessedProjectName}” hasn't been processed yet`, {
+        duration: 12000,
+        description: 'Run it through Mothbot Process first. Its results go into the project\'s _processed folder, which Classify opens.',
+      })
+    } else {
+      const help = await describeFolderWithoutProject(handle)
+      toast.warning(help.title, { duration: 12000, description: help.description })
+    }
+    return true
+  }
+
+  toast.success('Projects folder set', {
     description:
       speciesFileCount > 0
-        ? `Packages live here; ${speciesFileCount} species list${speciesFileCount === 1 ? '' : 's'} loaded from CSVs in ${name}/.`
-        : `Legacy datasets will be converted into subfolders here (e.g. ${name}/my-dataset/). Drop a CSV anywhere under ${name}/ to use it as an identify list.`,
+        ? `Packages live here; ${speciesFileCount} taxa list${speciesFileCount === 1 ? '' : 's'} loaded from CSVs in ${name}/.`
+        : `Legacy projects will be converted into subfolders here (e.g. ${name}/my-project/). Drop a CSV anywhere under ${name}/ to use it as an identify list.`,
   })
   return true
 }
@@ -82,12 +99,12 @@ export async function getOrCreateDatasetPackageHandle(params: {
     create: true,
   })) as FileSystemDirectoryHandleLike
 
-  if (!packageHandle) throw new Error(`Could not create dataset folder: ${safeName}`)
+  if (!packageHandle) throw new Error(`Could not create project folder: ${safeName}`)
 
   const alreadyPackage = await directoryHasDatasetManifest(packageHandle)
   if (alreadyPackage) {
     throw new Error(
-      `"${safeName}" already exists under your datasets folder and contains dataset.json. Pick a different legacy folder or remove/rename that package first.`,
+      `"${safeName}" already exists under your projects folder and contains dataset.json. Pick a different legacy folder or remove/rename that package first.`,
     )
   }
 

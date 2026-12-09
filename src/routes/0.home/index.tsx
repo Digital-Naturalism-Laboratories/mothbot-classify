@@ -12,6 +12,7 @@ import { HomeDatasetsPanel } from './home-datasets-panel'
 import { ProjectsSection } from './projects-section'
 import { ProcessHandoffPrompt } from './process-handoff-prompt'
 import { UnsupportedBrowserBanner } from './unsupported-browser-banner'
+import { CombineProjectsBanner } from './combine-projects-banner'
 
 export function Home() {
   const { isBlockingLoading, isOpeningDataset } = useAppLoading()
@@ -32,6 +33,7 @@ export function Home() {
       </div>
       <div className='min-h-0 flex-1'>
         <UnsupportedBrowserBanner />
+        <CombineProjectsBanner />
         {pickerError ? (
           <div className='mb-12 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 text-pretty'>{pickerError}</div>
         ) : null}

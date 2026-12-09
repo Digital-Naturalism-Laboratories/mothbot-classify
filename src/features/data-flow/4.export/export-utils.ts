@@ -1,4 +1,3 @@
-import { deriveSiteFromDeploymentFolder } from '../1.ingest/ingest-paths'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { joinPackagePath } from '~/features/mothbox-next/package-paths'
 
@@ -49,7 +48,8 @@ export function buildExportFileNameParts(params: { leafGroupId: string }) {
   // Expected: [project, deployment, night]
   const project = parts[0] || 'dataset'
   const deployment = parts[1] || 'deployment'
-  const site = deriveSiteFromDeploymentFolder(deployment)
+  // No site is read out of folder names (decided 2026-12-03).
+  const site = ''
   const night = parts[2] || parts[parts.length - 1] || 'night'
 
   return {

@@ -3,6 +3,7 @@ import { userSessionStore } from '~/stores/ui'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { createBrowserDinalabAdapterIO } from '~/features/mothbox-next/adapters/dinalab-mothbox-v1/browser-adapter-io'
 import { addNewNightsToPackage, detectNewNightFolders } from '~/features/mothbox-next/add-new-nights'
+import { currentDetectorRunByNightStore } from '~/features/mothbox-next/detector-runs'
 import { activeDatasetFolderNameStore } from '~/stores/datasets-registry'
 import { ensureReadPermission, ensureReadWritePermission, persistenceConstants } from '~/features/data-flow/3.persist/files.persistence'
 import { idbGet } from '~/utils/index-db'
@@ -53,12 +54,12 @@ function describeDetection(detection: Awaited<ReturnType<typeof detectNewNightFo
   const nights = detection.newNightFolders.length
   const runs = detection.newRunFolders.length
   const parts: string[] = []
-  if (nights) parts.push(`${nights} new night${nights === 1 ? '' : 's'}`)
-  if (runs) parts.push(`${runs} night${runs === 1 ? '' : 's'} with a new detection run`)
+  if (nights) parts.push(`${nights} new session${nights === 1 ? '' : 's'}`)
+  if (runs) parts.push(`${runs} session${runs === 1 ? '' : 's'} with a new detection run`)
   const title = `${parts.join(' and ')} found on disk`
 
   const descriptions: string[] = []
-  if (nights) descriptions.push(`${previewList(detection.newNightFolders.map(nightName))} — not yet in this dataset.`)
+  if (nights) descriptions.push(`${previewList(detection.newNightFolders.map(nightName))} — not yet in this project.`)
   if (runs) {
     const detectors = [...new Set(detection.newRunFolders.flatMap((entry) => entry.newDetectors))]
     descriptions.push(
@@ -138,6 +139,9 @@ export async function checkForNewNightsInOpenPackage(): Promise<number> {
     return 0
   }
 
+  // Which run each night's current detections come from: the default run to show.
+  currentDetectorRunByNightStore.set(detection.currentDetectorByNight ?? {})
+
   console.log('🌀 checkForNewNights:', {
     packageRoot: active.packageRoot,
     sourcePrefix,
@@ -182,7 +186,7 @@ async function runAddNewNights(params: {
   const { io, packageDir, folders, datasetId, sourcePrefix, folderName } = params
   const humanClassifierId = (userSessionStore.get()?.initials || 'user').trim().toLowerCase() || 'user'
 
-  toast.loading('Adding to dataset…', {
+  toast.loading('Adding to project…', {
     id: NEW_NIGHTS_TOAST_ID,
     description: `Building records for ${folders.length} night folder${folders.length === 1 ? '' : 's'}.`,
     duration: Infinity,
@@ -194,9 +198,9 @@ async function runAddNewNights(params: {
     // Now we actually need to write — ask for it on the package folder itself.
     const writable = await ensureReadWritePermission(packageDir as never)
     if (!writable) {
-      toast.error('Write access is needed to add nights', {
+      toast.error('Write access is needed to add sessions', {
         id: NEW_NIGHTS_TOAST_ID,
-        description: 'Grant access to the dataset folder and try again.',
+        description: 'Grant access to the project folder and try again.',
         duration: 8000,
         action: undefined,
       })
@@ -227,20 +231,24 @@ async function runAddNewNights(params: {
     await openDatasetByFolderName({ folderName, showSuccessToast: false })
 
     const merged: string[] = []
-    if (result.cameraDaysAdded) merged.push(`${result.cameraDaysAdded} new night${result.cameraDaysAdded === 1 ? '' : 's'}`)
+    if (result.cameraDaysAdded) merged.push(`${result.cameraDaysAdded} new session${result.cameraDaysAdded === 1 ? '' : 's'}`)
     const runFolders = folders.length - result.cameraDaysAdded
-    if (runFolders > 0) merged.push(`a new detection run on ${runFolders} night${runFolders === 1 ? '' : 's'}`)
+    if (runFolders > 0) merged.push(`a new detection run on ${runFolders} session${runFolders === 1 ? '' : 's'}`)
     toast.success(`Added ${result.patchesAdded.toLocaleString()} patches`, {
       id: NEW_NIGHTS_TOAST_ID,
-      description: `${merged.join(' and ') || 'Records'} merged into this dataset. Pick the run from the Detection run menu.`,
+      description: `${merged.join(' and ') || 'Records'} merged into this project. Pick the run from the Detection run menu.`,
       duration: 6000,
       action: undefined,
     })
   } catch (err) {
     console.warn('🚨 checkForNewNights: merge failed', err)
-    toast.error('Could not add the new nights', {
+    const message = err instanceof Error ? err.message : 'Unknown error.'
+    toast.error('Could not add the new sessions', {
       id: NEW_NIGHTS_TOAST_ID,
-      description: err instanceof Error ? err.message : 'Unknown error.',
+      // The setup wording ("Pick a folder…") doesn't fit here: the folders were found.
+      description: message.startsWith('No patches found')
+        ? `The patch images their detections point to aren't in ${previewList(folders.map(nightName))}. Running Mothbot Process on those sessions again should recreate them.`
+        : message,
       duration: Infinity,
       action: undefined,
     })

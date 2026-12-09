@@ -1,6 +1,7 @@
 import { Outlet } from '@tanstack/react-router'
 import { Nav } from '~/components/nav'
 import { CenteredLoader } from '~/components/atomic/CenteredLoader'
+import { AppActivityPanel } from '~/components/app-activity-panel'
 import { useAppLoading } from '~/features/data-flow/1.ingest/files-queries'
 import { Toaster } from 'sonner'
 import { UserInitialsDialog } from '~/components/user-initials-dialog'
@@ -20,7 +21,14 @@ export function RootLayout() {
         <Nav />
 
         <main className='flex flex-col flex-1 w-full h-full overflow-hidden'>
-          {isBlockingLoading ? <CenteredLoader>🌀 Loading projects folder</CenteredLoader> : <Outlet />}
+          {isBlockingLoading ? (
+            <div className='flex flex-col items-center px-16'>
+              <CenteredLoader className='h-[20vh]'>🌀 Loading projects folder</CenteredLoader>
+              <AppActivityPanel />
+            </div>
+          ) : (
+            <Outlet />
+          )}
         </main>
         <Toaster />
 

@@ -37,7 +37,7 @@ export function ChooseDatasetsFolderDialogContent(props: ChooseDatasetsFolderDia
     setErrorMessage(null)
 
     try {
-      const handle = await pickDirectoryHandle({ mode: 'readwrite', title: 'datasets folder' })
+      const handle = await pickDirectoryHandle({ mode: 'readwrite', title: 'projects folder' })
       if (!handle) return
       const ok = await chooseMutation.mutateAsync(handle)
       if (ok) closeGlobalDialog()
@@ -50,17 +50,18 @@ export function ChooseDatasetsFolderDialogContent(props: ChooseDatasetsFolderDia
   return (
     <div>
       <DialogHeader>
-        <DialogTitle>Choose datasets folder</DialogTitle>
+        <DialogTitle>Choose projects folder</DialogTitle>
       </DialogHeader>
 
       <p className='mt-12 text-13 text-neutral-700 text-pretty'>
-        Pick a parent folder on your computer where <span className='font-medium text-neutral-900'>all</span> of your
-        Mothbot data will live.
+        Pick a <span className='font-medium text-neutral-900'>project folder</span> to open it, or a folder holding
+        several projects to choose between them.
       </p>
       <p className='mt-8 text-13 text-neutral-600 text-pretty'>
-        Each dataset is stored as a subfolder inside this location—for example{' '}
-        <code className='text-12 text-neutral-800'>~/Classify_Datasets/my-dataset/</code>. After you&apos;ve chosen this
-        folder, drop any dataset folder with the right name into it.
+        A project folder is one Mothbot Process worked on: it holds a{' '}
+        <code className='text-12 text-neutral-800'>_processed</code> folder. A project&apos;s{' '}
+        <code className='text-12 text-neutral-800'>_processed</code> folder on its own (for example, one shared with you)
+        opens too.
       </p>
 
       {!canPick ? (

@@ -69,7 +69,13 @@ export function setSelection(params: { leafGroupId: string; patchIds: string[] }
   const next = new Set<string>()
   for (const id of patchIds ?? []) if (id) next.add(id)
   selectedPatchIdsStore.set(next)
-  selectionLeafGroupIdStore.set(next.size > 0 ? leafGroupId : null)
+  // Record the night the patches are in, as togglePatchSelection does. The caller's id
+  // can name another night: the night view passes its address's night, but sessions
+  // picked in the Sessions list show other nights at the same address. A mismatch made
+  // the next plain click drop everything selected so far.
+  const first = next.values().next().value
+  const patchNightId = first ? patchesStore.get()?.[first]?.leafGroupId : undefined
+  selectionLeafGroupIdStore.set(next.size > 0 ? patchNightId ?? leafGroupId : null)
 }
 
 // User session (initials)

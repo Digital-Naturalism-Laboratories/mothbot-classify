@@ -32,7 +32,7 @@ export async function runDinalabMothboxV1Adapter(params: {
   const packageRelativeSourcePrefix =
     params.packageRelativeSourcePrefix ?? (archiveSourceTree || retainPatchesInSource ? PACKAGE_ARCHIVE_DIR : '')
   const packageSourceLayout = params.packageSourceLayout ?? (packageRelativeSourcePrefix === PACKAGE_ARCHIVE_DIR ? 'archive' : 'in_place')
-  const progressMessage = archiveSourceTree ? 'Converting legacy dataset…' : 'Setting up dataset…'
+  const progressMessage = archiveSourceTree ? 'Converting legacy project…' : 'Setting up project…'
 
   const buildParams = {
     datasetId,
@@ -51,7 +51,8 @@ export async function runDinalabMothboxV1Adapter(params: {
           ...buildParams,
           humanClassifierId,
           processedMirrorRoot: folderKind === 'mothbox-processed' ? '_processed' : undefined,
-          originalSourceExists: folderKind === 'mothbox-processed-sibling' ? originalSourceExists : undefined,
+          originalSourceExists:
+            folderKind === 'mothbox-processed-sibling' || folderKind === 'mothbox-project' ? originalSourceExists : undefined,
         })
 
   if (archiveSourceTree && !retainPatchesInSource) {

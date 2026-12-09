@@ -49,7 +49,7 @@ export function HomeDatasetsPanel() {
 
   async function onChooseFolder() {
     if (isChoosing) return
-    const handle = await pickDirectoryHandle({ mode: 'readwrite', title: 'datasets folder' })
+    const handle = await pickDirectoryHandle({ mode: 'readwrite', title: 'projects folder' })
     if (!handle) return
     setupMutation.mutate(handle)
   }
@@ -72,7 +72,7 @@ export function HomeDatasetsPanel() {
   return (
     <div className='shadow-border flex min-h-0 flex-1 flex-col rounded-2xl bg-white p-0 pb-16'>
       <div className='mb-8 flex shrink-0 items-center justify-between gap-8 px-16 pt-16'>
-        <h3 className='text-16 font-semibold text-balance'>Datasets</h3>
+        <h3 className='text-16 font-semibold text-balance'>Projects</h3>
         <DatasetsPanelActions
           hasDatasetsFolder={!!workspace?.folderName}
           isScanning={isScanning}
@@ -87,12 +87,12 @@ export function HomeDatasetsPanel() {
           <p className='mx-8 px-8 text-13 text-neutral-500 text-pretty'>
             {workspace?.folderName ? (
               <>
-                Drag a dataset folder into{' '}
+                Drag a project folder into{' '}
                 <span className='font-medium text-neutral-700'>{workspace.folderName}</span>, then refresh or return
                 to the app to set it up.
               </>
             ) : (
-              <>Click the folder icon above to choose your datasets folder, then drop dataset folders into it.</>
+              <>Click the folder icon above to choose your projects folder, then drop project folders into it.</>
             )}
           </p>
         ) : (
@@ -133,14 +133,14 @@ function DatasetsPanelActions(props: DatasetsPanelActionsProps) {
   return (
     <div className='flex shrink-0 items-center gap-2'>
       <IconActionButton
-        label={isChoosing ? 'Choosing…' : hasDatasetsFolder ? 'Change datasets folder' : 'Choose datasets folder'}
+        label={isChoosing ? 'Choosing…' : hasDatasetsFolder ? 'Change projects folder' : 'Choose projects folder'}
         disabled={busy || !canPick}
         onClick={onChooseFolder}
         icon={isChoosing ? <Loader size={14} /> : <FolderOpenIcon className='h-16 w-16' />}
         highlight={!hasDatasetsFolder}
       />
       <IconActionButton
-        label={isScanning ? 'Scanning…' : 'Refresh datasets'}
+        label={isScanning ? 'Scanning…' : 'Refresh projects'}
         disabled={busy || !canPick || !hasDatasetsFolder}
         onClick={onRefresh}
         icon={isScanning ? <Loader size={14} /> : <RefreshCwIcon className='h-16 w-16' />}
@@ -242,7 +242,7 @@ function DatasetListItem(props: DatasetListItemProps) {
           >
             <span className='inline-flex items-center gap-8'>
               <RotateCcwIcon className='h-14 w-14' />
-              Reset dataset
+              Reset project
             </span>
           </ContextMenuItem>
         </ContextMenuContent>
@@ -267,11 +267,11 @@ function ResetDatasetConfirmDialog(props: { folderName: string; onConfirm: () =>
       </DialogHeader>
 
       <p className='mt-12 text-13 text-neutral-700 text-pretty'>
-        This removes all files Classify added to this dataset — the manifest, records, and classifications. Your
+        This removes all files Classify added to this project — the manifest, records, and classifications. Your
         original source images, patches, and detection JSON files are not affected.
       </p>
       <p className='mt-8 text-13 text-neutral-500 text-pretty'>
-        After resetting, you can run Set up again to re-index the dataset from scratch. This is useful if the
+        After resetting, you can run Set up again to re-index the project from scratch. This is useful if the
         underlying processed data has changed.
       </p>
 
@@ -292,7 +292,7 @@ function ResetDatasetConfirmDialog(props: { folderName: string; onConfirm: () =>
               Resetting…
             </span>
           ) : (
-            'Reset dataset'
+            'Reset project'
           )}
         </Button>
       </DialogFooter>

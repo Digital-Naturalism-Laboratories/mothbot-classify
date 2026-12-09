@@ -15,7 +15,21 @@ export type ParsedDinalabDeploymentFolder = {
   deploymentDate?: string
 }
 
+/**
+ * Joins the folders of a deployment that sits deeper in a project than one folder,
+ * e.g. `DesertHouse/Cactus/<night>` → `DesertHouse~Cactus`. `/` is avoided because
+ * slash-shaped ids mean `project/deployment/night` in older code; `~` is allowed in
+ * file names everywhere and safe in URLs.
+ */
+export const DEPLOYMENT_PATH_SEPARATOR = '~'
+
 export function parseDinalabDeploymentFolderName(folderName: string): ParsedDinalabDeploymentFolder {
+  // A deployment deeper in the project (`DesertHouse~Cactus`): its own folder (the
+  // last one) carries the site, device and date; the whole path is its id.
+  if (folderName.includes(DEPLOYMENT_PATH_SEPARATOR)) {
+    const last = folderName.split(DEPLOYMENT_PATH_SEPARATOR).filter(Boolean).pop() ?? folderName
+    return { ...parseDinalabDeploymentFolderName(last), deploymentId: folderName.trim() }
+  }
   const trimmed = folderName.trim()
   const dateMatch = trimmed.match(/_(\d{4}-\d{2}-\d{2})$/)
   if (!dateMatch) {
@@ -157,11 +171,14 @@ export function resolveDeploymentContextFromPatchPath(params: {
     pathSegmentsBeforeNight = dirParts
   }
 
-  const deploymentFolder = resolveDeploymentFolderFromBotPath({
-    botDirSegments: pathSegmentsBeforeNight,
-    legacySourceRootName,
-    datasetId,
-  })
+  const deploymentFolder =
+    pathSegmentsBeforeNight.length >= 2
+      ? pathSegmentsBeforeNight.join(DEPLOYMENT_PATH_SEPARATOR) // deeper folders: everything above the night
+      : resolveDeploymentFolderFromBotPath({
+          botDirSegments: pathSegmentsBeforeNight,
+          legacySourceRootName,
+          datasetId,
+        })
   const parsed = parseDinalabDeploymentFolderName(deploymentFolder)
   const deploymentId = parsed.deploymentId
   const siteName = parsed.siteName ?? (isIsoDateOnly(deploymentFolder) ? DEFAULT_SITE_SEGMENT : deploymentFolder)
@@ -196,11 +213,16 @@ export function resolveDeploymentContext(params: {
   const segments = botDir.replaceAll('\\', '/').split('/').filter(Boolean)
   const legacyRoot = legacySourceRootName?.trim()
 
-  const deploymentFolder = resolveDeploymentFolderFromBotPath({
-    botDirSegments: segments,
-    legacySourceRootName: legacyRoot,
-    datasetId,
-  })
+  // Folders above the night folder name the deployment. One folder (the usual
+  // <deployment>/<night>) keeps the older rule; deeper ones join with `~`.
+  const deploymentFolder =
+    segments.length >= 3
+      ? segments.slice(0, -1).join(DEPLOYMENT_PATH_SEPARATOR)
+      : resolveDeploymentFolderFromBotPath({
+          botDirSegments: segments,
+          legacySourceRootName: legacyRoot,
+          datasetId,
+        })
   const parsed = parseDinalabDeploymentFolderName(deploymentFolder)
   const deploymentId = parsed.deploymentId
   const siteName = parsed.siteName ?? (isIsoDateOnly(deploymentFolder) ? DEFAULT_SITE_SEGMENT : deploymentFolder)
@@ -238,13 +260,21 @@ export function enrichPatchesFromPatchSources(params: {
   datasetId: string
   legacySourceRootName?: string
   indexedPaths?: string[]
+  /** The project names deployments by their folders (dataset.json `deploymentNaming: path`). */
+  namedByPath?: boolean
 }): PatchRecord[] {
   const { patches, patchSources, datasetId } = params
-  const legacySourceRootName = resolveLegacySourceRootForPackage({
-    explicitLegacySourceRootName: params.legacySourceRootName,
-    patchSources,
-    indexedPaths: params.indexedPaths,
-  })
+  // A project whose deployments are named by their folders (`DesertHouse~Cactus`) is
+  // never an older wrapped layout, even when every path starts with the same folder
+  // (a project with one folder at its top): keep that folder in the paths.
+  const pathNamed = params.namedByPath || patches.some((patch) => patch.deployment_id?.includes(DEPLOYMENT_PATH_SEPARATOR))
+  const legacySourceRootName = pathNamed
+    ? undefined
+    : resolveLegacySourceRootForPackage({
+        explicitLegacySourceRootName: params.legacySourceRootName,
+        patchSources,
+        indexedPaths: params.indexedPaths,
+      })
 
   if (!patchSources.length) return patches
   if (packageNeedsWrappedDeploymentHierarchyRepair(patches) && !legacySourceRootName) {
@@ -400,17 +430,12 @@ export function buildDeploymentAndCameraDayRecords(params: {
     const cameraDayId = patch.camera_day_id
     if (!deploymentId || !cameraDayId) continue
 
+    // Nothing is read out of folder names (decided 2026-12-03): the site comes from the
+    // field sheet and the device from the photos' metadata or a person's choice.
     if (!deploymentsById.has(deploymentId)) {
-      const parsed = parseDinalabDeploymentFolderName(deploymentId)
-      const siteName = parsed.siteName ?? (isIsoDateOnly(deploymentId) ? DEFAULT_SITE_SEGMENT : deploymentId)
       deploymentsById.set(deploymentId, {
         deployment_id: deploymentId,
-        site_id: siteIdForDeployment({ datasetId, siteName }),
-        device_id: parsed.deviceId,
-        site_name_from_folder: parsed.siteName,
-        device_id_from_folder: parsed.deviceId,
-        deployment_start_from_folder: parsed.deploymentDate,
-        dataset_name_from_folder: parsed.datasetName,
+        site_id: siteIdForDeployment({ datasetId, siteName: DEFAULT_SITE_SEGMENT }),
       })
     }
 
@@ -419,7 +444,6 @@ export function buildDeploymentAndCameraDayRecords(params: {
       cameraDaysById.set(cameraDayId, {
         camera_day_id: cameraDayId,
         deployment_id: deploymentId,
-        device_id: deploymentsById.get(deploymentId)?.device_id,
         night_date: nightDate,
       })
     }
@@ -429,6 +453,105 @@ export function buildDeploymentAndCameraDayRecords(params: {
     deployments: [...deploymentsById.values()].sort((a, b) => a.deployment_id.localeCompare(b.deployment_id)),
     cameraDays: [...cameraDaysById.values()].sort((a, b) => a.camera_day_id.localeCompare(b.camera_day_id)),
   }
+}
+
+/** Deployment fields named from folders; every other field (field sheet, EXIF) can carry over. */
+const FOLDER_DERIVED_DEPLOYMENT_FIELDS = new Set<keyof DeploymentRecord>([
+  'deployment_id',
+  'site_id',
+  'device_id',
+  'site_name_from_folder',
+  'device_id_from_folder',
+  'deployment_start_from_folder',
+  'dataset_name_from_folder',
+])
+
+/**
+ * Adds night and deployment records for patches the records don't cover.
+ *
+ * Patches take their deployment and night from their folders when a project opens.
+ * A project set up by an older build can have records that name them differently:
+ * before 2026-11-28, `frijoles_1/Aquabugs_AB25_prizeViper_2026-11-07/<night>` was
+ * deployment `frijoles_1`, so the records held one deployment per top folder. Without
+ * this, every patch whose night isn't in the records is shown in the first night.
+ *
+ * When records are completed, nights and deployments no patch is in any more are
+ * dropped. An older deployment's field-sheet details carry over when it became exactly
+ * one deployment, and that deployment came only from it.
+ */
+export function completeHierarchyRecordsFromPatches(params: {
+  datasetId: string
+  deployments: DeploymentRecord[]
+  cameraDays: CameraDayRecord[]
+  /** Patches with the deployment and night they're shown under. */
+  patches: PatchRecord[]
+  /** The same patches, in the same order, as the records have them. */
+  recordPatches?: PatchRecord[]
+}): { deployments: DeploymentRecord[]; cameraDays: CameraDayRecord[]; addedNights: number; uncoveredPatches: number } {
+  const { datasetId, deployments, cameraDays, patches } = params
+  const knownNights = new Set(cameraDays.map((night) => night.camera_day_id))
+  const uncoveredIndexes: number[] = []
+  patches.forEach((patch, index) => {
+    if (patch.camera_day_id && !knownNights.has(patch.camera_day_id)) uncoveredIndexes.push(index)
+  })
+  if (!uncoveredIndexes.length) return { deployments, cameraDays, addedNights: 0, uncoveredPatches: 0 }
+
+  const built = buildDeploymentAndCameraDayRecords({
+    datasetId,
+    patches: uncoveredIndexes.map((index) => patches[index]),
+  })
+
+  const nightsWithPatches = new Set<string>()
+  for (const patch of patches) if (patch.camera_day_id) nightsWithPatches.add(patch.camera_day_id)
+  const nights = [...cameraDays.filter((night) => nightsWithPatches.has(night.camera_day_id)), ...built.cameraDays]
+  const deploymentsInUse = new Set(nights.map((night) => night.deployment_id).filter(Boolean))
+
+  // Which older deployment each new one came from, to carry its details over.
+  const recordPatches = params.recordPatches?.length === patches.length ? params.recordPatches : undefined
+  const olderByNew = new Map<string, Set<string>>()
+  const newByOlder = new Map<string, Set<string>>()
+  if (recordPatches) {
+    for (const index of uncoveredIndexes) {
+      const newer = patches[index].deployment_id
+      const older = recordPatches[index].deployment_id
+      if (!newer || !older || newer === older) continue
+      olderByNew.set(newer, (olderByNew.get(newer) ?? new Set()).add(older))
+      newByOlder.set(older, (newByOlder.get(older) ?? new Set()).add(newer))
+    }
+  }
+  const recordById = new Map(deployments.map((deployment) => [deployment.deployment_id, deployment]))
+  const carriedDetails = (deploymentId: string): Partial<DeploymentRecord> => {
+    const olders = olderByNew.get(deploymentId)
+    if (olders?.size !== 1) return {}
+    const older = [...olders][0]
+    if (newByOlder.get(older)?.size !== 1) return {}
+    const record = recordById.get(older)
+    if (!record) return {}
+    const details: Partial<DeploymentRecord> = {}
+    for (const [key, value] of Object.entries(record) as Array<[keyof DeploymentRecord, unknown]>) {
+      if (!FOLDER_DERIVED_DEPLOYMENT_FIELDS.has(key) && value !== undefined) {
+        ;(details as Record<string, unknown>)[key] = value
+      }
+    }
+    return details
+  }
+
+  const added = built.deployments
+    .filter((deployment) => !recordById.has(deployment.deployment_id))
+    .map((deployment) => ({ ...carriedDetails(deployment.deployment_id), ...withoutUndefined(deployment) }))
+
+  return {
+    deployments: [...deployments.filter((deployment) => deploymentsInUse.has(deployment.deployment_id)), ...added].sort(
+      (a, b) => a.deployment_id.localeCompare(b.deployment_id),
+    ),
+    cameraDays: nights.sort((a, b) => a.camera_day_id.localeCompare(b.camera_day_id)),
+    addedNights: built.cameraDays.length,
+    uncoveredPatches: uncoveredIndexes.length,
+  }
+}
+
+function withoutUndefined<T extends object>(record: T): T {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T
 }
 
 function dirnameRelative(filePath: string): string {

@@ -8,12 +8,14 @@ import { Switch } from '~/components/ui/switch'
 import { leafGroupsStore } from '~/stores/entities/leaf-groups'
 import { activeNightIdsStore, selectedPatchIdsStore } from '~/stores/ui'
 import { activeHierarchyStore } from '~/features/mothbox-next/active-hierarchy'
-import { detectionsStore } from '~/stores/entities/detections'
+import { detectionsStore, getDetectionsForLeafGroup } from '~/stores/entities/detections'
+import { HUMAN_DETECTOR_ID, newestDetectorId, sortDetectorRunsNewestFirst } from '~/features/mothbox-next/detector-runs'
 import { cn } from '~/utils/cn'
 import { buildVizDetections } from './viz-data'
 import { loadPatchImages } from './viz-images'
 import { renderMosaicFromDetections, drawMosaicToPreview } from './viz-renderer'
 import { exportVisualization } from './viz-export'
+import { exportGameLevel } from './viz-game-level'
 import { defaultVizConfig, resolveBackground } from './viz-types'
 import { useAvailableTaxaKeys } from './use-viz-data'
 import type {
@@ -74,6 +76,7 @@ function VisualizationDialogBody(props: Props) {
   const [baseMask, setBaseMask] = useState<ImageBitmap | null>(null)
   const [rendering, setRendering] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [gameProgress, setGameProgress] = useState<string | null>(null)
   const [status, setStatus] = useState('')
   const [lastExportPath, setLastExportPath] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -88,6 +91,18 @@ function VisualizationDialogBody(props: Props) {
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const availableTaxa = useAvailableTaxaKeys(config)
+
+  // Detection runs found in the chosen sessions, newest first (re-running Detect keeps
+  // the older run beside the new one; a visualization draws one run per session).
+  const detectorRuns = useMemo(() => {
+    if (config.scope !== 'night') return []
+    const ids = new Set<string>()
+    for (const leafGroupId of config.selectedLeafGroupIds) {
+      for (const det of getDetectionsForLeafGroup(leafGroupId)) if (det.detectorId) ids.add(det.detectorId)
+    }
+    return sortDetectorRunsNewestFirst([...ids])
+  }, [config.scope, config.selectedLeafGroupIds])
+  const chosenRun = config.detectorId && detectorRuns.includes(config.detectorId) ? config.detectorId : newestDetectorId(detectorRuns)
 
   // Debounced preview render. Runs whenever the dialog is open and the config /
   // mask changes — including the first open. The canvas-ref check lives inside
@@ -147,8 +162,7 @@ function VisualizationDialogBody(props: Props) {
   }
 
   function setScope(scope: VizScope) {
-    if (scope === 'dataset') update({ scope, selectedLeafGroupIds: allLeafGroupIds })
-    else if (scope === 'night') update({ scope, selectedLeafGroupIds: initialNights() })
+    if (scope === 'night') update({ scope, selectedLeafGroupIds: initialNights() })
     else update({ scope })
   }
 
@@ -216,6 +230,43 @@ function VisualizationDialogBody(props: Props) {
     }
   }, [config, baseMask])
 
+  // Bakes the same scope and filters into a Mothball game level pack. Sort,
+  // layout and canvas options don't apply: the game lays the level out itself.
+  const handleGameExport = useCallback(async () => {
+    setExporting(true)
+    setGameProgress('Starting…')
+    try {
+      const result = await exportGameLevel(config, (frac, message) => {
+        setGameProgress(`${message} (${Math.round(frac * 100)}%)`)
+      }).catch((err) => {
+        toast.error('Game level export failed', {
+          description: err instanceof Error ? err.message : String(err),
+          duration: 12000,
+        })
+        return undefined
+      })
+      if (result === undefined) return
+      if (!result) {
+        toast.error('Nothing to export — check your scope/selection')
+        return
+      }
+      setLastExportPath(result.fullPath)
+      setCopied(false)
+      const skipped = [
+        result.noNobg ? `${result.noNobg.toLocaleString()} without a transparent silhouette` : '',
+        result.unreadable ? `${result.unreadable.toLocaleString()} with no readable image` : '',
+        result.tooTransparent ? `${result.tooTransparent.toLocaleString()} nearly transparent` : '',
+        result.blurDropped ? `${result.blurDropped.toLocaleString()} over the blurriness limit` : '',
+      ].filter(Boolean)
+      const summary = `${result.baked.toLocaleString()} insects · ${result.atlasPages} atlas page${result.atlasPages === 1 ? '' : 's'} · ${(result.bytes / 1e6).toFixed(1)} MB`
+      if (skipped.length) toast.warning(`Game level exported — ${summary}`, { description: `Left out: ${skipped.join('; ')}.`, duration: 12000 })
+      else toast.success(`Game level exported — ${summary}`)
+    } finally {
+      setGameProgress(null)
+      setExporting(false)
+    }
+  }, [config])
+
   const copyExportPath = useCallback(() => {
     if (!lastExportPath) return
     navigator.clipboard.writeText(lastExportPath)
@@ -243,19 +294,37 @@ function VisualizationDialogBody(props: Props) {
               value={config.scope}
               options={[
                 { value: 'selection', label: `Selection${selectionCount ? ` (${selectionCount})` : ''}` },
-                { value: 'night', label: 'Night(s)' },
-                { value: 'dataset', label: 'Dataset' },
+                { value: 'night', label: 'Session(s)' },
               ]}
               onChange={(v) => setScope(v as VizScope)}
             />
             {config.scope === 'selection' && selectionCount === 0 && (
-              <div className='text-12 text-ink-secondary mt-4'>Nothing selected — falling back to the active night.</div>
+              <div className='text-12 text-ink-secondary mt-4'>Nothing selected — falling back to the active session.</div>
             )}
           </Section>
 
-          {/* Night checklist (night scope) */}
+          {/* Detection run (session scope): which run's detections to draw */}
+          {config.scope === 'night' && detectorRuns.length > 1 && (
+            <Section label='Detection run'>
+              <select
+                className='w-full rounded border border-black/15 px-8 py-6 text-13 bg-transparent'
+                value={chosenRun ?? ''}
+                onChange={(e) => update({ detectorId: e.target.value })}
+              >
+                {detectorRuns.map((id) => (
+                  <option key={id} value={id}>
+                    {id === HUMAN_DETECTOR_ID ? 'Human detections' : id}
+                    {id === newestDetectorId(detectorRuns) ? ' (newest)' : ''}
+                  </option>
+                ))}
+              </select>
+              <div className='text-11 text-ink-secondary mt-4'>Sessions without this run use their newest run.</div>
+            </Section>
+          )}
+
+          {/* Session checklist (session scope) */}
           {config.scope === 'night' && allLeafGroupIds.length > 1 && (
-            <Section label='Nights'>
+            <Section label='Sessions'>
               <div className='flex items-center gap-10 mb-6'>
                 <span className='text-11 text-ink-secondary tabular-nums'>{config.selectedLeafGroupIds.length}/{allLeafGroupIds.length}</span>
                 <button type='button' className='text-11 text-blue-600 hover:underline'
@@ -287,7 +356,15 @@ function VisualizationDialogBody(props: Props) {
             {config.layout === 'shape' && (
               <div className='mt-8 flex items-center gap-8 text-13'>
                 <input type='file' accept='image/*' onChange={(e) => onMaskFile(e.target.files?.[0])} />
-                <span className='text-ink-secondary'>{baseMask ? 'mask loaded' : 'opaque/dark = fill'}</span>
+                <span className='text-ink-secondary'>
+                  {baseMask ? 'mask loaded' : config.invertMask ? 'clear/light = fill' : 'opaque/dark = fill'}
+                </span>
+              </div>
+            )}
+            {config.layout === 'shape' && (
+              <div className='mt-8'>
+                <SwitchRow label='Invert mask (fill around the shape)' checked={config.invertMask}
+                  onChange={(v) => update({ invertMask: v })} />
               </div>
             )}
           </Section>
@@ -352,7 +429,7 @@ function VisualizationDialogBody(props: Props) {
                 onChange={(v) => update({ onePerCluster: v })} />
               <SwitchRow label='Exclude unclustered / noise' checked={config.excludeNoise}
                 onChange={(v) => update({ excludeNoise: v })} />
-              <SwitchRow label='Include Error-marked' checked={config.includeErrors}
+              <SwitchRow label='Include Non-Target' checked={config.includeErrors}
                 onChange={(v) => update({ includeErrors: v })} />
               <NumberRow label='Limit (0 = all)' value={config.limit} min={0}
                 onChange={(v) => update({ limit: v })} />
@@ -420,9 +497,15 @@ function VisualizationDialogBody(props: Props) {
                 {copied ? 'Copied ✓' : 'Copy path'}
               </Button>
             </div>
+          ) : gameProgress ? (
+            <span className='text-11 text-ink-secondary tabular-nums'>{gameProgress}</span>
           ) : <span />}
           <div className='flex items-center gap-8 shrink-0'>
             <Button variant='outline' onClick={onClose} disabled={exporting}>Cancel</Button>
+            <Button variant='outline' onClick={handleGameExport} disabled={exporting}
+              title='Bake the insects in this scope (with these filters) into a level pack for the Mothball game. Only insects with a transparent silhouette are included.'>
+              {gameProgress ? 'Baking level…' : 'Export game level'}
+            </Button>
             <Button onClick={handleExport} disabled={exporting || rendering}>
               {exporting ? 'Exporting…' : 'Export PNG'}
             </Button>

@@ -24,9 +24,9 @@ type DocTocGroup = {
 const APP_DOCS_TOC: DocTocGroup[] = [
   {
     id: 'datasets',
-    label: 'How datasets work',
+    label: 'How projects work',
     entries: [
-      { id: 'datasets-folder', label: 'Datasets folder' },
+      { id: 'datasets-folder', label: 'Projects folder' },
       { id: 'datasets-package', label: 'Folder layout' },
       { id: 'datasets-setup', label: 'First-time setup' },
     ],
@@ -71,7 +71,7 @@ export function AppDocsPeek(props: AppDocsPeekProps) {
         >
           <DialogTitle className='text-balance text-18 font-semibold text-neutral-900'>Documentation</DialogTitle>
           <p className='mt-8 text-pretty text-13 font-normal text-neutral-600'>
-            How datasets work and how to collaborate. More topics will be added here over time.
+            How projects work and how to collaborate. More topics will be added here over time.
           </p>
         </DialogHeader>
 
@@ -273,33 +273,33 @@ export function AppDocsPeekTrigger(props: { onOpen: () => void }) {
 
 function DatasetsSection() {
   return (
-    <DocSection id='datasets' title='How datasets work'>
+    <DocSection id='datasets' title='How projects work'>
       <DocParagraph>
-        Mothbox Classify works with <strong>dataset folders</strong> on your computer. Nothing is uploaded — your
+        Mothbox Classify works with <strong>project folders</strong> on your computer. Nothing is uploaded — your
         photos, records, and labels stay on your machine.
       </DocParagraph>
 
-      <DocSubheading id='datasets-folder'>Datasets folder</DocSubheading>
+      <DocSubheading id='datasets-folder'>Projects folder</DocSubheading>
       <DocList
         items={[
           <>
-            On the home screen, pick one folder where you'll keep all your datasets. For example{' '}
-            <DocCode>~/Mothbox/datasets/</DocCode> on Mac or Linux, or{' '}
-            <DocCode>{`C:\\Users\\You\\Mothbox\\datasets\\`}</DocCode> on Windows.
+            On the home screen, pick one folder where you'll keep all your projects. For example{' '}
+            <DocCode>~/Mothbox/projects/</DocCode> on Mac or Linux, or{' '}
+            <DocCode>{`C:\\Users\\You\\Mothbox\\projects\\`}</DocCode> on Windows.
           </>,
           <>
             Each subfolder inside that — one with a <DocCode>dataset.json</DocCode> file — is one dataset.
           </>,
           <>
-            After you add or move folders in Finder or File Explorer, click <strong>Refresh datasets</strong> and open
-            the dataset you want to work on.
+            After you add or move folders in Finder or File Explorer, click <strong>Refresh projects</strong> and open
+            the project you want to work on.
           </>,
         ]}
       />
 
-      <DocSubheading id='datasets-package'>What is inside a dataset</DocSubheading>
+      <DocSubheading id='datasets-package'>What is inside a project</DocSubheading>
       <DocCodeBlock>
-        {`my-dataset/
+        {`my-project/
   dataset.json
   00_source/          original photos (optional)
   01_patches/         insect crops to label
@@ -313,7 +313,7 @@ function DatasetsSection() {
           <>A <strong>patch</strong> is one insect crop — the image you Accept or Identify in the app.</>,
           <>
             The AI model's labels live in <DocCode>03_classifications/_bot.ndjson</DocCode>. Think of the model as your
-            first collaborator on the dataset.
+            first collaborator on the project.
           </>,
           <>
             Your labels are saved separately in <DocCode>03_classifications/{`{your-initials}.ndjson`}</DocCode>. Set
@@ -330,11 +330,11 @@ function DatasetsSection() {
       <DocList
         items={[
           <>
-            Drop a dataset folder (with photos and the model's detections from the Mothbox pipeline) into your datasets
+            Drop a project folder (with photos and the model's detections from the Mothbox pipeline) into your projects
             folder.
           </>,
           <>
-            Click <strong>Refresh datasets</strong>. The app organizes everything into the standard layout for you.
+            Click <strong>Refresh projects</strong>. The app organizes everything into the standard layout for you.
           </>,
           <>
             On a team, one person usually keeps the original photos in <DocCode>00_source/</DocCode>; everyone else
@@ -353,7 +353,7 @@ function CollaborationSection() {
       <DocParagraph>
         Mothbox Classify doesn't have an in-app send button yet, so collaboration happens by sharing a zip file — over
         email, Google Drive, Dropbox, USB, whatever your team already uses. Each person works in their own labels
-        file, so merging is just dropping that file back into the dataset.
+        file, so merging is just dropping that file back into the project.
       </DocParagraph>
 
       <DocSubheading id='collab-send'>1. Sender — zip and send</DocSubheading>
@@ -375,7 +375,7 @@ function CollaborationSection() {
             If you'd like them to continue from where you left off, include your own file from{' '}
             <DocCode>03_classifications/</DocCode> too.
           </>,
-          <>Tell them which group to focus on — for example, all Orthoptera in the dataset.</>,
+          <>Tell them which group to focus on — for example, all Orthoptera in the project.</>,
         ]}
       />
       <DocPlatformZipHint />
@@ -383,12 +383,12 @@ function CollaborationSection() {
       <DocSubheading id='collab-receive'>2. Collaborator — receive</DocSubheading>
       <DocList
         items={[
-          <>If you haven't already, click the <strong>folder icon</strong> next to Datasets on the home screen to choose your datasets folder.</>,
+          <>If you haven't already, click the <strong>folder icon</strong> next to Projects on the home screen to choose your projects folder.</>,
           <>
-            Unzip the file (double-click usually works) and move the dataset folder into your datasets folder.
+            Unzip the file (double-click usually works) and move the project folder into your projects folder.
           </>,
           <>
-            Click <strong>Refresh datasets</strong> and open the dataset.
+            Click <strong>Refresh projects</strong> and open the project.
           </>,
           <>
             Set your initials in the avatar menu. Your labels will be saved to{' '}
@@ -408,7 +408,7 @@ function CollaborationSection() {
         items={[
           <>
             You only need to send back your own labels file —{' '}
-            <DocCode>03_classifications/{`{your-initials}.ndjson`}</DocCode>. No need to zip the whole dataset again.
+            <DocCode>03_classifications/{`{your-initials}.ndjson`}</DocCode>. No need to zip the whole project again.
           </>,
           <>Tell the sender your initials so they know which file is yours.</>,
         ]}
@@ -418,10 +418,10 @@ function CollaborationSection() {
       <DocList
         items={[
           <>
-            Drop their file into your dataset's <DocCode>03_classifications/</DocCode> folder. If they're sending an
+            Drop their file into your project's <DocCode>03_classifications/</DocCode> folder. If they're sending an
             update, just replace the previous version.
           </>,
-          <>Go back to the home screen and open the dataset again — their labels will load in.</>,
+          <>Go back to the home screen and open the project again — their labels will load in.</>,
         ]}
       />
 
@@ -487,15 +487,15 @@ function DocPlatformZipHint() {
       <p className='font-medium text-neutral-800'>How to make the zip</p>
       <ul className='mt-8 list-disc space-y-6 pl-20'>
         <li>
-          <strong>Mac:</strong> right-click the dataset folder → <em>Compress “folder name”</em>.
+          <strong>Mac:</strong> right-click the project folder → <em>Compress “folder name”</em>.
         </li>
         <li>
-          <strong>Windows:</strong> right-click the dataset folder → <em>Send to</em> →{' '}
+          <strong>Windows:</strong> right-click the project folder → <em>Send to</em> →{' '}
           <em>Compressed (zipped) folder</em>.
         </li>
         <li>
           <strong>Linux:</strong> right-click → <em>Compress</em>, or in a terminal run{' '}
-          <DocCode>zip -r my-dataset.zip my-dataset/</DocCode>.
+          <DocCode>zip -r my-project.zip my-project/</DocCode>.
         </li>
       </ul>
     </div>

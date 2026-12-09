@@ -166,7 +166,15 @@ describe('derive-dinalab-hierarchy', () => {
     })
 
     expect(deployments[0]?.deployment_id).toBe('Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20')
-    expect(deployments[0]?.site_id).toBe('Dinacon2025/site/Les_BeachPalm')
-    expect(cameraDays[0]?.night_date).toBe('2025-06-22')
+    // Nothing is read out of the folder name: no site or device guessed from it.
+    expect(deployments[0]).toEqual({
+      deployment_id: 'Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20',
+      site_id: 'Dinacon2025/site/_default',
+    })
+    expect(cameraDays[0]).toEqual({
+      camera_day_id: 'Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20__2025-06-22',
+      deployment_id: 'Dinacon2025_Les_BeachPalm_hopeCobo_2025-06-20',
+      night_date: '2025-06-22',
+    })
   })
 })

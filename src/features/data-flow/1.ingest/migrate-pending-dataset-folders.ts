@@ -28,7 +28,7 @@ export async function migratePendingDatasetFolders(
   try {
     const root = (await requireDatasetsFolderHandle({ mode: 'readwrite' })) as DirectoryHandleWithIter | null
     if (!root) {
-      const message = 'Could not access the datasets folder. Choose it again from the menu.'
+      const message = 'Could not access the projects folder. Choose it again from the menu.'
       toast.error(message, { duration: 8000 })
       return { migrated: [], errors: pending.map((item) => ({ folderName: item.folderName, message })) }
     }
@@ -40,7 +40,7 @@ export async function migratePendingDatasetFolders(
       })
     })
 
-    toast.loading('Setting up dataset…', {
+    toast.loading('Setting up project…', {
       id: MIGRATE_PENDING_LOADING_TOAST_ID,
       description: `Preparing ${pending.length} folder${pending.length === 1 ? '' : 's'}…`,
     })
@@ -52,13 +52,14 @@ export async function migratePendingDatasetFolders(
       const item = pending[index]
       reportProgress({
         phase: 'relocate',
-        message: 'Setting up dataset…',
+        message: 'Setting up project…',
         description: `Preparing ${item.folderName} (${index + 1}/${pending.length})…`,
       })
 
+      // The project folder: usually <root>/<folderName>; the picked folder itself when relativePath is ''.
       let packageHandle: FileSystemDirectoryHandleLike | undefined
       try {
-        packageHandle = await root.getDirectoryHandle?.(item.folderName, { create: false })
+        packageHandle = await getDirectoryByRelativePath(root, item.relativePath ?? item.folderName)
       } catch {
         packageHandle = undefined
       }
@@ -86,7 +87,11 @@ export async function migratePendingDatasetFolders(
           folderName: item.folderName,
           datasetId: built.datasetId,
           hasManifest: true,
-          ...(item.kind === 'mothbox-processed-sibling' ? { packagePath: `_processed/${item.folderName}` } : {}),
+          ...(item.packagePath !== undefined
+            ? { packagePath: item.packagePath }
+            : item.kind === 'mothbox-processed-sibling'
+              ? { packagePath: `_processed/${item.folderName}` }
+              : {}),
         })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -103,8 +108,8 @@ export async function migratePendingDatasetFolders(
     toast.dismiss(MIGRATE_PENDING_LOADING_TOAST_ID)
 
     if (migrated.length > 0) {
-      toast.success('Dataset ready', {
-        description: `Prepared ${migrated.length} dataset${migrated.length === 1 ? '' : 's'} (legacy files referenced in place).`,
+      toast.success('Project ready', {
+        description: `Prepared ${migrated.length} project${migrated.length === 1 ? '' : 's'} (legacy files referenced in place).`,
       })
     }
 
@@ -112,4 +117,18 @@ export async function migratePendingDatasetFolders(
   } finally {
     setContentIntegrationInProgress(false)
   }
+}
+
+async function getDirectoryByRelativePath(
+  root: FileSystemDirectoryHandleLike,
+  relativePath: string,
+): Promise<FileSystemDirectoryHandleLike | undefined> {
+  let current: FileSystemDirectoryHandleLike | undefined = root
+  for (const segment of relativePath.split('/').filter(Boolean)) {
+    current = await (
+      current as { getDirectoryHandle?: (name: string, opts?: { create?: boolean }) => Promise<FileSystemDirectoryHandleLike> }
+    ).getDirectoryHandle?.(segment, { create: false })
+    if (!current) return undefined
+  }
+  return current
 }

@@ -233,10 +233,10 @@ describe('Data Flow Integration Tests', () => {
       // leafGroupId: Dinacon2025/Dinacon2025_Les_BeachPalm/grupoKite_2025-06-23/2025-06-22
       // datasetID/parentEventID: Dinacon2025_Dinacon2025_Les_BeachPalm_grupoKite_2025-06-23_2025-06-22
       // deployment: Dinacon2025_Dinacon2025_Les_BeachPalm_grupoKite_2025-06-23 (without _2025-06-22)
-      expect(row.deployment).not.toBe('')
-      expect(row.deployment).toBe('Dinacon2025_Dinacon2025_Les_BeachPalm_grupoKite_2025-06-23')
+      expect(row.deploymentID).not.toBe('')
+      expect(row.deploymentID).toBe('Dinacon2025_Dinacon2025_Les_BeachPalm_grupoKite_2025-06-23')
       // Should NOT end with the night date (2025-06-22)
-      expect(row.deployment).not.toContain('2025-06-22')
+      expect(row.deploymentID).not.toContain('2025-06-22')
     })
   })
 
@@ -374,7 +374,8 @@ describe('Data Flow Integration Tests', () => {
       const updated = detectionsStore.get()[initial.id]
 
       expect(updated.isError).toBe(true)
-      expect(updated.label).toBe('ERROR')
+      // A legacy "ERROR" label is stored as plain Non-Target.
+      expect(updated.label).toBe('NON_TARGET')
 
       // Verify export
       const row = buildDarwinShapeFromDetection({
@@ -390,7 +391,7 @@ describe('Data Flow Integration Tests', () => {
       expect(row.genus).toBe('')
       expect(row.species).toBe('')
       expect(row.scientificName).toBe('')
-      expect(row.name).toBe('ERROR')
+      expect(row.name).toBe('NON_TARGET')
     })
   })
 

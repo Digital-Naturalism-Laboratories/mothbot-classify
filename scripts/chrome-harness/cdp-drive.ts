@@ -1,7 +1,7 @@
 // Minimal Chrome DevTools Protocol driver: runs a JSON list of steps in headless Chrome.
 // Used by measure-night.ts; see there for usage.
 import { spawn } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 const HERE = import.meta.dir
@@ -12,11 +12,18 @@ const PORT = 9333
 const profileDir = mkdtempSync(path.join(tmpdir(), 'classify-harness-'))
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profileDir}`,
-  '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1600,1000', 'about:blank',
+  '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1600,1000',
+  // e.g. '--enable-precise-memory-info --js-flags=--expose-gc' (measure-combine.ts)
+  ...(process.env.CHROME_EXTRA_ARGS ?? '').split(' ').filter(Boolean),
+  'about:blank',
 ], { stdio: 'ignore' })
 // Close headless Chrome however this script ends (a failed step, Ctrl-C, a timeout's
 // SIGTERM): a leftover instance has no window but keeps the user's Chrome app from quitting.
-const closeChrome = () => { if (chrome.exitCode === null) chrome.kill('SIGKILL') }
+const closeChrome = () => {
+  if (chrome.exitCode === null) chrome.kill('SIGKILL')
+  // The throwaway profile this run made (it can hold gigabytes of OPFS test data).
+  try { rmSync(profileDir, { recursive: true, force: true, maxRetries: 3 }) } catch { /* Chrome may still be closing */ }
+}
 process.on('exit', closeChrome)
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => process.exit(1))
 process.on('uncaughtException', (err) => { console.error(err); process.exit(1) })
@@ -64,6 +71,8 @@ for (const step of steps) {
   if (step.eval) {
     const r = await send('Runtime.evaluate', { expression: step.eval, awaitPromise: true, returnByValue: true })
     const res = r.result
+    // No result at all: CDP itself failed, e.g. the page crashed (out of memory).
+    if (!res) { console.log(`${stamp()} [${step.name}] FAILED: ${clip(JSON.stringify(r.error ?? r))}`); continue }
     if (res?.exceptionDetails) console.log(`${stamp()} [${step.name}] THREW: ${clip(res.exceptionDetails.exception?.description || res.exceptionDetails.text, 3000)}`)
     else console.log(`${stamp()} [${step.name}] => ${clip(JSON.stringify(res?.result?.value), 2000)}`)
   }

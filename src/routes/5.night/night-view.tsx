@@ -31,12 +31,21 @@ import { computeDetectionLongestDimension } from '~/features/patch-grid/grid-uti
 import { countUnassignedDetectionsForNight, nightHasMachineIdentification } from '~/features/labeling/night-labeling-mode'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { flattenClassificationFiles, resolveCurrentClassifications } from '~/features/mothbox-next/resolve-classifications'
+import { NON_TARGET } from '~/models/non-target'
 import { detectionFromClassification } from '~/features/mothbox-next/classification-to-detection'
 import { rebuildLeafGroupSummariesFromDetections } from '~/features/mothbox-next/rebuild-night-summaries'
-import { newestDetectorId, sortDetectorRunsNewestFirst } from '~/features/mothbox-next/detector-runs'
+import {
+  currentDetectorRunByNightStore,
+  NEWEST_RUN_PER_NIGHT,
+  runByNight,
+  sortDetectorRunsNewestFirst,
+} from '~/features/mothbox-next/detector-runs'
 import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import { buildNightParts, formatNightPartTimeRange } from '~/features/night-parts/night-parts'
 import { toast } from 'sonner'
+import { patchHasTag, patchTagsStore } from '~/features/tags/tags-store'
+import { TagDialog } from '~/features/tags/tag-dialog'
+import { ANY_TAG } from '~/features/left-panel/tags-section'
 
 type TaxonSelection = { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string } | undefined
 
@@ -53,6 +62,10 @@ export function NightView(props: { leafGroupId: string }) {
   const photos = useStore(photosStore)
   const [selectedTaxon, setSelectedTaxon] = useState<TaxonSelection>(undefined)
   const [identifyOpen, setIdentifyOpen] = useState(false)
+  const [tagDialogOpen, setTagDialogOpen] = useState(false)
+  // Kept across sessions, so "Starred" can be followed from night to night.
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const patchTags = useStore(patchTagsStore)
   const [selectedBucket, setSelectedBucket] = useState<'auto' | 'user' | undefined>('auto')
   const [sizeThreshold, setSizeThreshold] = useState(0)
   // Defaults: organize by taxon, then cluster, then size of each cluster's
@@ -70,6 +83,9 @@ export function NightView(props: { leafGroupId: string }) {
   const [clusterOverrides, setClusterOverrides] = useState<Set<number>>(new Set())
   const [selectedBotAlgorithm, setSelectedBotAlgorithm] = useState<string | undefined>(undefined)
   const [selectedDetectorId, setSelectedDetectorId] = useState<string | undefined>(undefined)
+  // True once the person picks a run; until then the default follows the night's current run.
+  const detectorChosenRef = useRef(false)
+  const currentRunByNight = useStore(currentDetectorRunByNightStore)
   const [detailOpen, setDetailOpen] = useState(false)
   const [detailPatchId, setDetailPatchId] = useState<string | null>(null)
   const hasAppliedDefaultFallbackRef = useRef(false)
@@ -123,19 +139,44 @@ export function NightView(props: { leafGroupId: string }) {
     for (const patch of Object.values(patches)) {
       if (patch.detectorId) ids.add(patch.detectorId)
     }
-    return sortDetectorRunsNewestFirst([...ids])
-  }, [patches])
+    // The runs Mothbot Process last made for these nights come first.
+    const current = new Set([...activeNightIds].map((id) => currentRunByNight[id]).filter(Boolean))
+    const sorted = sortDetectorRunsNewestFirst([...ids])
+    return [...sorted.filter((id) => current.has(id)), ...sorted.filter((id) => !current.has(id))]
+  }, [patches, activeNightIds, currentRunByNight])
 
   // Default to the newest bot run when nothing is selected or the current
   // choice no longer exists. Never clobber a valid selection: saves refresh the
   // package object, and resetting here would snap the user back to a different
   // run every time they accepted a detection.
+  // By default each night shows its own newest run (nights can have been detected
+  // with different models); choosing a model in the menu shows only that one.
   useEffect(() => {
     setSelectedDetectorId((prev) => {
-      if (prev && availableDetectorIds.includes(prev)) return prev
-      return newestDetectorId(availableDetectorIds)
+      if (prev && detectorChosenRef.current && (prev === NEWEST_RUN_PER_NIGHT || availableDetectorIds.includes(prev))) return prev
+      return NEWEST_RUN_PER_NIGHT
     })
   }, [availableDetectorIds])
+
+  // Each night's run when showing the newest of each (every night, for the session counts).
+  const shownRunByNight = useMemo(() => runByNight(Object.values(patches), currentRunByNight), [patches, currentRunByNight])
+  const isShownRun = useCallback(
+    (patch: { leafGroupId: string; detectorId?: string }) =>
+      selectedDetectorId === NEWEST_RUN_PER_NIGHT
+        ? !shownRunByNight[patch.leafGroupId] || patch.detectorId === shownRunByNight[patch.leafGroupId]
+        : patch.detectorId === selectedDetectorId,
+    [selectedDetectorId, shownRunByNight],
+  )
+  // Patches each night shows with the current run choice, for the Sessions list.
+  const shownCountByNight = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const patch of Object.values(patches)) {
+      if (!patch.leafGroupId) continue
+      if (selectedDetectorId && !isShownRun(patch)) continue
+      counts[patch.leafGroupId] = (counts[patch.leafGroupId] ?? 0) + 1
+    }
+    return counts
+  }, [patches, selectedDetectorId, isShownRun])
   const routeContext = useMemo(
     () => ({
       folderName,
@@ -235,10 +276,10 @@ export function NightView(props: { leafGroupId: string }) {
       if (!activeNightIds.has(patch.leafGroupId)) return false
       // When multiple detectors are loaded, only show patches for the active
       // detector so the other detector's patches don't bleed through as Unassigned.
-      if (multiDetector && selectedDetectorId) return patch.detectorId === selectedDetectorId
+      if (multiDetector && selectedDetectorId) return isShownRun(patch)
       return true
     })
-  }, [patches, activeNightIds, multiDetector, selectedDetectorId])
+  }, [patches, activeNightIds, multiDetector, selectedDetectorId, isShownRun])
 
   // Detections scoped to the active detector. `detectionsStore` always holds
   // every run's detections — switching runs is a view filter, never a store
@@ -249,10 +290,11 @@ export function NightView(props: { leafGroupId: string }) {
     if (!multiDetector || !selectedDetectorId) return detections
     const out: typeof detections = {}
     for (const [id, detection] of Object.entries(detections)) {
-      if (patches[id]?.detectorId === selectedDetectorId) out[id] = detection
+      const patch = patches[id]
+      if (patch && isShownRun(patch)) out[id] = detection
     }
     return out
-  }, [detections, patches, multiDetector, selectedDetectorId])
+  }, [detections, patches, multiDetector, selectedDetectorId, isShownRun])
 
   // Night counts / progress are derived from the visible run, like the grid.
   useEffect(() => {
@@ -341,18 +383,34 @@ export function NightView(props: { leafGroupId: string }) {
   const clampedSizeThreshold = clampSizeThreshold({ value: sizeThreshold, max: sizeThresholdMax })
 
   const hasBlurData = useMemo(() => partList.some((patch) => typeof patch.blurScore === 'number'), [partList])
-  const filtered = useMemo(
-    () =>
-      filterPatches({
-        patches: partList,
-        detections: partDetections,
-        selectedTaxon,
-        selectedBucket,
-        sizeThreshold: clampedSizeThreshold,
-        blurLimit: hasBlurData ? blurLimit : 100,
-      }),
-    [partList, partDetections, selectedTaxon, selectedBucket, clampedSizeThreshold, hasBlurData, blurLimit],
-  )
+  // Tags in use among the patches in view (before the other filters), for the Tags filter.
+  const { tagCounts, taggedCount } = useMemo(() => {
+    const counts = new Map<string, number>()
+    let tagged = 0
+    for (const patch of partList) {
+      const tags = patchTags[patch.id]
+      if (!tags?.length) continue
+      tagged++
+      for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    const list = [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    return { tagCounts: list, taggedCount: tagged }
+  }, [partList, patchTags])
+
+  const filtered = useMemo(() => {
+    const result = filterPatches({
+      patches: partList,
+      detections: partDetections,
+      selectedTaxon,
+      selectedBucket,
+      sizeThreshold: clampedSizeThreshold,
+      blurLimit: hasBlurData ? blurLimit : 100,
+    })
+    if (!selectedTag) return result
+    return result.filter((patch) =>
+      selectedTag === ANY_TAG ? (patchTags[patch.id]?.length ?? 0) > 0 : patchHasTag(patchTags[patch.id], selectedTag),
+    )
+  }, [partList, partDetections, selectedTaxon, selectedBucket, clampedSizeThreshold, hasBlurData, blurLimit, selectedTag, patchTags])
   const totalPatches = list.length
   const selectedCount = useMemo(() => Array.from(selected ?? []).filter((id) => !!id).length, [selected])
   const selectedDetectionIds = useMemo(() => Array.from(selected ?? []), [selected])
@@ -412,7 +470,7 @@ export function NightView(props: { leafGroupId: string }) {
 
   function onMarkError() {
     if (selectedDetectionIds.length === 0) return
-    labelDetections({ detectionIds: selectedDetectionIds, label: 'ERROR' })
+    labelDetections({ detectionIds: selectedDetectionIds, label: NON_TARGET })
     clearPatchSelection()
   }
 
@@ -493,6 +551,7 @@ export function NightView(props: { leafGroupId: string }) {
 
   function onDetectorChange(detectorId: string) {
     // Pure view state — the store keeps every run; `visibleDetections` does the filtering.
+    detectorChosenRef.current = true
     setSelectedDetectorId(detectorId)
     setSelectedBotAlgorithm(undefined)
   }
@@ -562,7 +621,7 @@ export function NightView(props: { leafGroupId: string }) {
     }
   }, [])
 
-  if (!night) return <p className='text-sm text-neutral-500'>Night not found</p>
+  if (!night) return <p className='text-sm text-neutral-500'>Session not found</p>
 
   return (
     <Row className='w-full h-full overflow-hidden gap-x-4'>
@@ -602,8 +661,9 @@ export function NightView(props: { leafGroupId: string }) {
         onBlurLimitChange={setBlurLimit}
         onReversedChange={setReversed}
         onClustersCollapsedChange={(v) => { setClustersCollapsed(v); setClusterOverrides(new Set()) }}
-        availableDetectorIds={availableDetectorIds.length > 1 ? availableDetectorIds : undefined}
+        availableDetectorIds={availableDetectorIds.length > 1 ? [NEWEST_RUN_PER_NIGHT, ...availableDetectorIds] : undefined}
         selectedDetectorId={selectedDetectorId}
+        shownCountByNight={shownCountByNight}
         onDetectorChange={onDetectorChange}
         errorCount={visibleErrorCount}
         nightParts={nightPartOptions.length > 1 ? nightPartOptions : undefined}
@@ -616,6 +676,10 @@ export function NightView(props: { leafGroupId: string }) {
         availableBotAlgorithms={availableBotAlgorithms.length > 0 ? availableBotAlgorithms : undefined}
         selectedBotAlgorithm={selectedBotAlgorithm}
         onBotAlgorithmChange={onBotAlgorithmChange}
+        tagCounts={tagCounts}
+        taggedCount={taggedCount}
+        selectedTag={selectedTag}
+        onSelectTag={setSelectedTag}
         selectedTaxon={selectedTaxon as any}
         selectedBucket={selectedBucket}
         onSelectTaxon={({ taxon, bucket }) => {
@@ -649,6 +713,7 @@ export function NightView(props: { leafGroupId: string }) {
           onIdentify={onIdentify}
           onAccept={onAccept}
           onMarkError={onMarkError}
+          onTag={() => setTagDialogOpen(true)}
           onUnselect={onUnselect}
           onSelectAll={onSelectAll}
           onResetToAuto={onResetToAuto}
@@ -663,6 +728,7 @@ export function NightView(props: { leafGroupId: string }) {
         datasetId={night?.datasetId}
         detectionIds={selectedDetectionIds}
       />
+      <TagDialog open={tagDialogOpen} onOpenChange={setTagDialogOpen} patchIds={selectedDetectionIds} />
       <PatchDetailDialog open={detailOpen} onOpenChange={setDetailOpen} patchId={detailPatchId} />
     </Row>
   )
@@ -696,7 +762,7 @@ function buildTaxonomyTreeForLeafGroup(params: { detections: Record<string, any>
     if (!leafGroupIds.has((d as any)?.leafGroupId)) continue
     const detectedBy = (d as any)?.detectedBy === 'user' ? 'user' : 'auto'
     if ((onlyUser && detectedBy !== 'user') || (!onlyUser && detectedBy !== 'auto')) continue
-    // Skip error items from taxonomy tree; they are shown as a separate "Errors" row
+    // Skip Non-Target items from taxonomy tree; they are shown as a separate "Non-Target" row
     if (onlyUser && (d as any)?.isError) continue
     const klass = (d as any)?.taxon?.class as string | undefined
     const order = (d as any)?.taxon?.order as string | undefined
@@ -1042,7 +1108,7 @@ function notifyNightSplitOnce(params: { key: string; total: number; parts: numbe
   const { key, total, parts } = params
   if (notifiedNightSplits.has(key)) return
   notifiedNightSplits.add(key)
-  toast.info(`Large night: ${total.toLocaleString()} patches`, {
+  toast.info(`Large session: ${total.toLocaleString()} patches`, {
     description: `Showing it in ${parts} parts by capture time so Classify stays responsive. Switch parts in the left panel.`,
     duration: 8000,
   })

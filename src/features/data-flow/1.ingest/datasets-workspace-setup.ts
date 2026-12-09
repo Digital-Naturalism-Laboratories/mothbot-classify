@@ -2,6 +2,7 @@ import { ensureReadPermission, loadDatasetsDirectory } from '~/features/data-flo
 import { clearDatasetsRegistry, activeDatasetFolderNameStore } from '~/stores/datasets-registry'
 import { clearDatasetsWorkspace, setDatasetsWorkspaceFolderName } from '~/stores/datasets-workspace'
 import { pickerErrorStore } from '~/stores/ui'
+import { withActivity } from '~/stores/app-activity'
 import { rememberDefaultDatasetSelection } from './ensure-default-dataset-open'
 import { loadWorkspaceSpeciesLists } from './load-workspace-species-lists'
 import { scanDatasetsFolder, type ScanDatasetsFolderOptions } from './scan-datasets-folder'
@@ -13,10 +14,10 @@ export type DatasetsWorkspaceSetupResult = {
 }
 
 const DATASETS_PERMISSION_MESSAGE =
-  'Could not read the saved datasets folder. Choose it again and grant access.'
+  'Could not read the saved projects folder. Choose it again and grant access.'
 
 const DATASETS_SCAN_FAILED_MESSAGE =
-  'Could not scan the datasets folder. Try choosing the folder again.'
+  'Could not scan the projects folder. Try choosing the folder again.'
 
 export async function hydrateDatasetsWorkspaceFromDisk(): Promise<boolean> {
   const handle = await loadDatasetsDirectory()
@@ -60,7 +61,7 @@ export async function finishDatasetsWorkspaceSetup(
         return { ok: false as const, error }
       },
     ),
-    loadWorkspaceSpeciesLists().catch((error) => {
+    withActivity('Loading taxa lists', () => loadWorkspaceSpeciesLists()).catch((error) => {
       console.warn('🌀 datasetsWorkspaceSetup: species lists failed', error)
       return 0
     }),

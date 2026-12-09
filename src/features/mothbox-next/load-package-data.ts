@@ -1,4 +1,8 @@
 import type { MothboxNextDatasetManifest } from './dataset-manifest'
+import { PACKAGE_SESSIONS_RECORD, parseSessionRecords, type SessionRecord } from './sessions'
+import { PACKAGE_DEVICE_TYPES_RECORD, parseDeviceTypes } from './device-types-records'
+import { PACKAGE_POWER_SOURCES_RECORD, parsePowerSources } from './power-sources-records'
+import type { DeviceType, DeviceTypePowerSource } from '~/models/device-types'
 import { parseDatasetManifest } from './dataset-manifest'
 import {
   parseCameraDayRecords,
@@ -17,6 +21,8 @@ import type {
 import { joinPackagePath, resolveManifestPaths } from './package-paths'
 import { PATCH_MEASUREMENTS_RECORD, parsePatchMeasurements, type PatchMeasurementsById } from './patch-measurements'
 import { flattenClassificationFiles, resolveCurrentClassifications } from './resolve-classifications'
+import { occurrenceIdByPatchFromRecords } from './identifications'
+import { PACKAGE_NON_TARGET_CATEGORIES_RECORD, parseNonTargetCategories } from './non-target-categories-package'
 import type { CurrentClassificationRecord } from './records'
 
 export type LoadedMothboxNextPackage = {
@@ -31,6 +37,14 @@ export type LoadedMothboxNextPackage = {
   resolvedClassifications: CurrentClassificationRecord[]
   /** Per-patch measurements (blurriness); empty when the package has none yet. */
   measurements: PatchMeasurementsById
+  /** Non-Target categories people added to this dataset, as path keys ("Error/Glare"). */
+  nonTargetCategories?: string[]
+  /** Sessions and capture windows (ontology: Session); empty for packages made before them. */
+  sessions?: SessionRecord[]
+  /** The dataset's own (custom) device types; built-in ones aren't stored. */
+  deviceTypes?: DeviceType[]
+  /** The dataset's own power setups (`02_records/power-sources.ndjson`). */
+  powerSources?: DeviceTypePowerSource[]
 }
 
 export type PackageDataAccess = {
@@ -95,8 +109,47 @@ export async function loadMothboxNextPackageData(params: {
     // no measurements file
   }
 
+  // Optional: packages made before sessions were recorded have none.
+  let sessions: SessionRecord[] = []
+  try {
+    sessions = parseSessionRecords(
+      await access.readPackageFile(joinPackagePath(packageRoot, manifest.records.sessions ?? PACKAGE_SESSIONS_RECORD)),
+    )
+  } catch {
+    // no sessions file
+  }
+
+  // Optional: a missing file just means the dataset has no custom device types.
+  let deviceTypes: DeviceType[] = []
+  try {
+    deviceTypes = parseDeviceTypes(await access.readPackageFile(joinPackagePath(packageRoot, PACKAGE_DEVICE_TYPES_RECORD)))
+  } catch {
+    // no device types file
+  }
+
+  // Optional: a missing file just means the dataset has no power setups of its own.
+  let powerSources: DeviceTypePowerSource[] = []
+  try {
+    powerSources = parsePowerSources(await access.readPackageFile(joinPackagePath(packageRoot, PACKAGE_POWER_SOURCES_RECORD)))
+  } catch {
+    // no power setups file
+  }
+
+  // Optional: a missing file just means nobody added a Non-Target category yet.
+  let nonTargetCategories: string[] = []
+  try {
+    nonTargetCategories = parseNonTargetCategories(
+      await access.readPackageFile(joinPackagePath(packageRoot, PACKAGE_NON_TARGET_CATEGORIES_RECORD)),
+    )
+  } catch {
+    // no categories file
+  }
+
   const flattened = flattenClassificationFiles({ files: classificationFiles })
-  const resolvedClassifications = resolveCurrentClassifications({ rows: flattened })
+  const resolvedClassifications = resolveCurrentClassifications({
+    rows: flattened,
+    occurrenceIdByPatch: occurrenceIdByPatchFromRecords(patches),
+  })
 
   return {
     packageRoot,
@@ -109,6 +162,10 @@ export async function loadMothboxNextPackageData(params: {
     classificationFiles,
     resolvedClassifications,
     measurements,
+    nonTargetCategories,
+    sessions,
+    deviceTypes,
+    powerSources,
   }
 }
 

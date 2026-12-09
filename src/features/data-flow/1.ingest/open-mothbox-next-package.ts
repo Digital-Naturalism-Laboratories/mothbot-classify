@@ -1,3 +1,6 @@
+import { originalSourceFolderStore } from '~/features/mothbox-next/active-package'
+import { migratePackageToCamelCaseIfNeeded, type CamelCaseMigrationResult } from '~/features/mothbox-next/migrate-package-to-camel-case'
+import { ensureReadWritePermission } from '~/features/data-flow/3.persist/files.persistence'
 import { toast } from 'sonner'
 import { resetAllEntityStores } from '~/stores/entities'
 import { pickerErrorStore } from '~/stores/ui'
@@ -10,6 +13,7 @@ import { overlayHumanDetections } from './overlay-human-detections'
 import { formatFilesystemError } from '~/utils/fs-error'
 import { migrateLegacyMorphoLinksInPackage } from '~/features/mothbox-next/morpho-links-package'
 import { syncMorphoCoversWithPackage } from '~/features/mothbox-next/morpho-covers-package'
+import { loadTagsForOpenedPackage } from '~/features/tags/tags-store'
 import { patchesStore } from '~/stores/entities/5.patches'
 import { migratePackageSourceToArchiveIfNeeded } from '~/features/mothbox-next/migrate-package-source-to-archive'
 import { normalizeIndexedPathsToPackageRoot } from '~/features/mothbox-next/package-indexed-access'
@@ -45,17 +49,23 @@ export type OpenPackageOptions = {
    * photos that aren't included in the package's own files.
    */
   originalSourceHandle?: FileSystemDirectoryHandleLike
+  /**
+   * The project's name, when the package folder isn't named after it: a project keeps
+   * its package in `<project>/_processed`, so the folder opened is called `_processed`.
+   */
+  folderName?: string
 }
 
 export async function openMothboxNextPackageFromHandle(
   handle: FileSystemDirectoryHandleLike,
   options?: OpenPackageOptions,
 ): Promise<OpenPackageResult> {
-  const folderName = (handle as { name?: string }).name?.trim() || 'dataset'
+  const folderName = options?.folderName?.trim() || (handle as { name?: string }).name?.trim() || 'dataset'
   const showSuccessToast = options?.showSuccessToast !== false
   const originalSourceHandle = options?.originalSourceHandle
+  originalSourceFolderStore.set(originalSourceHandle ?? null)
 
-  toast.loading('Opening dataset…', {
+  toast.loading('Opening project…', {
     id: OPEN_PACKAGE_TOAST_ID,
     description: `Reading ${folderName} from disk.`,
     duration: Infinity,
@@ -65,6 +75,15 @@ export async function openMothboxNextPackageFromHandle(
   try {
     await persistPickedDirectory(handle)
     resetAllEntityStores()
+
+    // Older packages (format ≤ 3) are converted to camelCase field names before anything
+    // is indexed, with a checked backup that is removed only once every file reads the
+    // same as before. A failed conversion puts the originals back and keeps the backup.
+    await migratePackageToCamelCaseIfNeeded({
+      handle,
+      canWrite: () => ensureReadWritePermission(handle),
+      notify: notifyCamelCaseMigration,
+    }).catch((err) => console.warn('🚨 openMothboxNextPackage: camelCase conversion skipped', err))
 
     const indexed = await collectIndexedFromDirectoryHandle(handle, { hydrateFiles: false })
     const normalizedIndexed = normalizeIndexedPathsToPackageRoot(indexed)
@@ -115,6 +134,7 @@ export async function openMothboxNextPackageFromHandle(
       await overlayHumanDetections()
 
       await syncMorphoCoversForOpenedPackage(handle)
+      await loadTagsForOpenedPackage(handle)
       const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
       if (morphoLinks.importedCount > 0) {
         console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -122,7 +142,7 @@ export async function openMothboxNextPackageFromHandle(
       }
 
       if (showSuccessToast) {
-        toast.success('Dataset opened', {
+        toast.success('Project opened', {
           id: OPEN_PACKAGE_TOAST_ID,
           description: `Restored from cache · ${folderName}`,
           ...SUCCESS_TOAST_OPTIONS,
@@ -134,7 +154,7 @@ export async function openMothboxNextPackageFromHandle(
       return { ok: true, fromCache: true }
     }
 
-    toast.loading('Opening dataset…', {
+    toast.loading('Opening project…', {
       id: OPEN_PACKAGE_TOAST_ID,
       description: `Loading ${normalizedIndexed.length.toLocaleString()} file${normalizedIndexed.length === 1 ? '' : 's'}…`,
       duration: Infinity,
@@ -153,7 +173,7 @@ export async function openMothboxNextPackageFromHandle(
     if (!ingest.ok) {
       const message = formatFilesystemError(ingest.message)
       pickerErrorStore.set(message)
-      toast.error('Could not open dataset', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
+      toast.error('Could not open project', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
       return { ok: false, message }
     }
 
@@ -161,6 +181,7 @@ export async function openMothboxNextPackageFromHandle(
     setActiveDatasetFolderName(folderName)
 
     await syncMorphoCoversForOpenedPackage(handle)
+    await loadTagsForOpenedPackage(handle)
     const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
     if (morphoLinks.importedCount > 0) {
       console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -171,7 +192,7 @@ export async function openMothboxNextPackageFromHandle(
     }
 
     if (showSuccessToast) {
-      toast.success('Dataset opened', {
+      toast.success('Project opened', {
         id: OPEN_PACKAGE_TOAST_ID,
         description: `Mothbox-next package · ${folderName}`,
         ...SUCCESS_TOAST_OPTIONS,
@@ -184,7 +205,7 @@ export async function openMothboxNextPackageFromHandle(
   } catch (err) {
     const message = formatFilesystemError(err)
     pickerErrorStore.set(message)
-    toast.error('Could not open dataset', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
+    toast.error('Could not open project', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
     return { ok: false, message }
   }
 }
@@ -194,7 +215,7 @@ async function syncMorphoCoversForOpenedPackage(handle: FileSystemDirectoryHandl
   try {
     const patches = patchesStore.get()
     const covers = await syncMorphoCoversWithPackage({ packageHandle: handle, findPatch: (patchId) => patches[patchId] })
-    if (covers.source === 'seeded') console.log('✅ openPackage: moved morpho covers into the dataset', covers)
+    if (covers.source === 'seeded') console.log('✅ openPackage: moved morpho covers into the project', covers)
   } catch (err) {
     console.warn('🚨 openPackage: could not load morpho covers', err)
   }
@@ -205,4 +226,19 @@ async function hydrateIndexedForIngest(
 ) {
   const { hydrateIndexedHandleFiles } = await import('./files.fs')
   return hydrateIndexedHandleFiles(indexed)
+}
+
+function notifyCamelCaseMigration(result: CamelCaseMigrationResult) {
+  if (result.status === 'migrated') {
+    toast.success('Project files updated', {
+      description: `${result.fileCount} files now use camelCase field names. Every file was checked against a backup, which was then removed.`,
+    })
+  } else if (result.status === 'failed') {
+    toast.error('Could not update the project’s file format', {
+      description: `${result.error}. ${
+        result.restored ? 'The original files were put back; the project is unchanged.' : 'Some original files could not be put back.'
+      }${result.backupPath ? ` A backup is kept in ${result.backupPath}/.` : ''}`,
+      duration: Infinity,
+    })
+  }
 }
