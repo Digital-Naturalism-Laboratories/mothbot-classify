@@ -23,6 +23,12 @@ import {
 import { dirnameRelative, joinRelative } from './adapter-path-utils'
 import { measurementFromShape, type PatchMeasurementRecord } from '../../patch-measurements'
 import {
+  detectionFolderInProject,
+  keepDetectionsInSessionFolders,
+  readSessionFolderMarks,
+  type SessionFolderKind,
+} from '../../session-folders'
+import {
   packageSourceLocationLabel,
   disambiguatePatchId,
   patchIdFromImageFileName,
@@ -50,6 +56,11 @@ export type BuiltDinalabAdapterRecords = {
   deviceTypes: DeviceType[]
   /** Custom power setups the detection files' devices use, for `02_records/power-sources.ndjson`. */
   powerSources: DeviceTypePowerSource[]
+  /**
+   * Folders of detection files the session-folder rule leaves out (session-folders.ts):
+   * not session folders, so none of their detections became patches.
+   */
+  leftOutFolders?: Array<{ folder: string; kind: SessionFolderKind; detectionFiles: number }>
 }
 
 export async function buildDinalabMothboxV1Records(params: {
@@ -99,9 +110,27 @@ export async function buildDinalabMothboxV1Records(params: {
     description: 'Scanning legacy folder for bot detection files…',
   })
 
-  const botJsonPaths = await io.source.findFiles((name) => name.endsWith('_botdetection.json'))
-  const humanJsonPaths = await io.source.findFiles((name) => name.endsWith('_humandetection.json'))
+  const foundBotJsonPaths = await io.source.findFiles((name) => name.endsWith('_botdetection.json'))
+  const foundHumanJsonPaths = await io.source.findFiles((name) => name.endsWith('_humandetection.json'))
+  // Only detections in session folders count: not those inside a session folder (a
+  // reference folder, say) or beside session folders (session-folders.ts).
+  const sessionFolderMarks = await readSessionFolderMarks(io.source)
+  const inSessions = keepDetectionsInSessionFolders({
+    paths: [...foundBotJsonPaths, ...foundHumanJsonPaths],
+    marks: sessionFolderMarks,
+    projectName: legacySourceRootName || datasetId,
+  })
+  const keptDetectionPaths = new Set(inSessions.kept)
+  const botJsonPaths = foundBotJsonPaths.filter((path) => keptDetectionPaths.has(path))
+  const humanJsonPaths = foundHumanJsonPaths.filter((path) => keptDetectionPaths.has(path))
   const allDetectionPaths = [...botJsonPaths, ...humanJsonPaths]
+  const leftOutFolders = inSessions.leftOutFolders.map((entry) => ({
+    ...entry,
+    detectionFiles: inSessions.leftOut.filter((path) => detectionFolderInProject(path) === entry.folder).length,
+  }))
+  if (leftOutFolders.length) {
+    console.warn('⚠️ setup: detection files outside session folders were left out', leftOutFolders)
+  }
 
   onProgress?.({
     phase: 'scan',
@@ -338,6 +367,7 @@ export async function buildDinalabMothboxV1Records(params: {
     sessions: [...sessionsUsed.values()],
     deviceTypes: [...deviceTypesById.values()],
     powerSources: [...powerSourcesById.values()],
+    leftOutFolders,
   }
 }
 

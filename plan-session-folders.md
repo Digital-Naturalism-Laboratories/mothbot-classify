@@ -1,6 +1,6 @@
 ## Session and deployment folders plan
 
-**Status:** rule, marking by hand, and the tree and device direction agreed 2026-12-03 (Andrew, Hubert); not started. Touches Mothbot Process and Mothbot Classify. Done separately on 2026-12-03: Classify shows older projects' patches in their folder-named nights and can rewrite their record files (see "Already built").
+**Status:** rule, marking by hand, and the tree and device direction agreed 2026-12-03 (Andrew, Hubert). **Rule and marks built 2026-12-09** in both tools (see "Built 2026-12-09" at the end). Done separately on 2026-12-03: Classify shows older projects' patches in their folder-named nights and can rewrite their record files (see "Already built").
 
 ### The rule (agreed 2026-12-03)
 
@@ -146,3 +146,20 @@ So the rule renames **no** existing session or deployment id; its job is to keep
 6. Synthetic project with a `reference/` folder inside a session, stray photos in a deployment folder, an undated folder marked by hand, and a dated folder marked "not a session":
    - Process offers and processes only the right photos.
    - Classify shows the same sessions.
+
+### Built 2026-12-09
+
+- **Process**
+  - `core/session_folders.py`: `ends_in_date`, `classify_folders` (the six kinds), marks (`read_marks`, `write_marks`, `set_mark`, `missing_marks`), `first_run_marks`, `classify_project`, `session_images`.
+  - The stages take `session_images` instead of every photo under a ticked folder: `detect.py`, and through `find_detection_matches_processed` identify, cluster, insert_exif, insert_metadata, pixel_mass and regenerate_patches; also the calibration preview. Results without photos (a path in `_processed`) are listed as before.
+  - `NIGHTLY_REGEX` / `find_date_folders` use the same "ends in a date" test.
+  - Setup tree (`_classify_scanned_folders` and `apply_session_mark` in `gradio_app.py`, `ui/session_tree.py`): rows the rule leaves out are greyed with the reason and can't be ticked; folders holding session folders carry a "deployment" tag; **Use as session folder** on greyed rows; **Not a session** (on hover) on session rows; **Remove mark** on marked rows; marks whose folder is gone are listed under the tree with **Remove**. A mark rescans and keeps what was ticked.
+  - First scan with the rule: undated folders that already have results are written into the marks file, and the status box says which.
+  - Tests: `tests/test_session_folders.py` (stdlib unittest: `.venv/bin/python -m unittest discover -s tests`).
+- **Classify**
+  - `src/features/mothbox-next/session-folders.ts`: the same rule and marks reader. Without a marks file, undated folders of detections count (processed before the rule).
+  - Setup (`buildDinalabMothboxV1Records`) takes only detection files in session folders; the others are listed in `adapter-report.json` as `left_out_folders`.
+  - New sessions on disk (`detectNewNightFolders`) offers only session folders.
+  - Tests: `session-folders.test.ts` (the Process cases, setup, new sessions).
+- **Checked on real data (read-only), Desktop/MB Projects:** Process's photo lists are identical to before for every project except Hubert's photo-only AMI folders (`AMI/abms/2025/denmark/{F1,G1,W1}`), now left out until marked; Italy's `CIID/CIID_FenceYard` stays as processed-before. Classify keeps every detection file of every project.
+- **Not done:** a marked folder that's renamed on the raw side after its results moved (deployment links) is matched by its raw path only; Classify compares the results' path.
