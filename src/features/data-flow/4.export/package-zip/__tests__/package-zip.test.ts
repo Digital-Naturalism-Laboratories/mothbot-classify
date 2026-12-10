@@ -115,3 +115,27 @@ describe('zipped export for a collaborator', () => {
     expect(plan.sessionCount).toBe(loaded.cameraDays.length)
   })
 })
+
+describe('collaborator export options', () => {
+  it('copies only the chosen sessions’ tag and cluster lines, and includes morphospecies covers', async () => {
+    const loaded = (await loadFrom(root))!
+    const session = sessionsForExport(loaded).find((s) => s.patchCount > 0)!
+    const inSession = loaded.patches.find((p) => p.camera_day_id === session.id)!.patch_id
+    const elsewhere = loaded.patches.find((p) => p.camera_day_id !== session.id)!.patch_id
+    const plan = planPackageZip({
+      loaded,
+      manifestText: '{}',
+      cameraDayIds: [session.id],
+      patchScopedRecordTexts: {
+        '02_records/patch-tags.ndjson':
+          JSON.stringify({ patchID: inSession, tag: 'Starred', action: 'add' }) + '\n' + JSON.stringify({ patchID: elsewhere, tag: 'Starred', action: 'add' }) + '\nbroken\n',
+      },
+      morphospecies: [{ name: 'sp. A', morphoKey: 'sp. a', detections: 1, coverImage: 'elsewhere/cover.jpg' }],
+    })
+    const tags = plan.entries.find((e) => e.path === '02_records/patch-tags.ndjson')
+    expect(tags?.kind === 'text' && tags.text).toBe(JSON.stringify({ patchID: inSession, tag: 'Starred', action: 'add' }) + '\n')
+    expect(plan.entries.find((e) => e.path === 'elsewhere/cover.jpg')).toMatchObject({ kind: 'file', role: 'morpho-cover', optional: true })
+    expect(plan.entries.some((e) => e.path === '02_records/morphospecies.ndjson')).toBe(true)
+    expect(plan.morphospeciesCount).toBe(1)
+  })
+})

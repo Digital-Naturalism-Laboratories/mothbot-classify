@@ -20,6 +20,7 @@ import { withKnownOrderLineage } from '~/models/taxonomy/known-lineage'
 import { TaxonomyGapFillDialogContent } from './taxonomy-gap-fill-dialog'
 import { CenteredLoader } from '~/components/atomic/CenteredLoader'
 import { matchDefaultTaxa } from './default-taxa'
+import { referenceMorphospeciesStore } from '~/features/catalogues/morphospecies/reference-morphospecies'
 import {
   addNonTargetCategory,
   matchNonTargetQuery,
@@ -48,6 +49,7 @@ export function IdentifyDialog(props: IdentifyDialogProps) {
   const detections = useStore(detectionsStore)
   const storedNonTargetCategories = useStore(nonTargetCategoriesStore)
   const leafGroups = useStore(leafGroupsStore)
+  const referenceMorphospecies = useStore(referenceMorphospeciesStore)
   const isSpeciesLoading = useStore(speciesListsLoadingStore)
   const listRef = useRef<HTMLDivElement>(null)
   const { setConfirmDialog } = useConfirmDialog()
@@ -103,8 +105,8 @@ export function IdentifyDialog(props: IdentifyDialogProps) {
 
   const morphoOptions = useMemo(() => {
     if (!open) return []
-    return getMorphoOptions({ detections, datasetId, leafGroups, query })
-  }, [open, detections, datasetId, leafGroups, query])
+    return getMorphoOptions({ detections, datasetId, leafGroups, query, reference: referenceMorphospecies })
+  }, [open, detections, datasetId, leafGroups, query, referenceMorphospecies])
 
   const morphoOptionsLimited = useMemo(() => {
     return limitOptions(morphoOptions || [])
@@ -761,6 +763,8 @@ type GetMorphoOptionsParams = {
   datasetId?: string
   leafGroups?: Record<string, { datasetId?: string }>
   query: string
+  /** Morphospecies that came with a collaborator export, offered after the ones used here. */
+  reference?: ReadonlyArray<{ name: string; taxon?: TaxonRecord }>
 }
 
 function getMorphoOptions(params: GetMorphoOptionsParams) {
@@ -786,9 +790,13 @@ function getMorphoOptions(params: GetMorphoOptionsParams) {
     map.set(key, { label, taxon, count, last })
   }
 
-  return Array.from(map.values())
+  const used = Array.from(map.values())
     .sort((a, b) => b.last - a.last || b.count - a.count || a.label.localeCompare(b.label))
     .map((it) => ({ label: it.label, taxon: it.taxon }))
+  const fromExport = (params.reference ?? [])
+    .filter((entry) => !map.has(entry.name.trim().toLowerCase()) && (!q || entry.name.toLowerCase().includes(q)))
+    .map((entry) => ({ label: entry.name, taxon: entry.taxon }))
+  return [...used, ...fromExport]
 }
 
 function deriveLabelFromTaxon(t: TaxonRecord): string {

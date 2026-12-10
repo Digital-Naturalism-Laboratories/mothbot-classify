@@ -25,7 +25,7 @@ import { joinRelativePaths } from './package-paths'
 import { restoreSpeciesListSelectionFromPackage } from './restore-species-selection-from-package'
 import { applyMorphoLinksFromPackage } from './morpho-links-package'
 import { applyIndexedFilesState } from '~/features/data-flow/1.ingest/files.initialize'
-import { applyClusterOverridesForLeafGroup } from '~/features/data-flow/3.persist/cluster-overrides'
+import { applyProjectClusterChanges } from '~/features/data-flow/3.persist/cluster-changes'
 import { rebuildLeafGroupSummariesFromDetections } from './rebuild-night-summaries'
 import { speciesListsStore } from '~/features/data-flow/2.identify/species-list.store'
 import { resolveLegacySourceRootForPackage } from './adapters/dinalab-mothbox-v1/derive-dinalab-hierarchy'
@@ -273,10 +273,9 @@ export async function applyLoadedPackageToStores(params: {
 
   // Derive leaf group IDs from the already-built nights index (avoids scanning all detections)
   const leafGroupIds = Object.keys(hydrated.nights)
-  // Apply overrides directly into hydrated.detections — it's a local object, mutation is safe
-  for (const leafGroupId of leafGroupIds) {
-    await applyClusterOverridesForLeafGroup({ leafGroupId, detections: hydrated.detections, photos: hydrated.photos })
-  }
+  // People's cluster changes (02_records/cluster-changes.ndjson, or older projects'
+  // cluster_overrides.json), applied in place: hydrated.detections is a local object.
+  await applyProjectClusterChanges({ detections: hydrated.detections, photos: hydrated.photos, leafGroupIds })
   detectionsStore.set(hydrated.detections)
   rebuildLeafGroupSummariesFromDetections(hydrated.detections)
 

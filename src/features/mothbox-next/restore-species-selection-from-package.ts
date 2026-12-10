@@ -37,7 +37,8 @@ export function restoreSpeciesListSelectionFromPackage(params: {
   void saveProjectSpeciesSelection({ projectId, speciesListId: listId })
 }
 
-function matchSpeciesListId(params: { ref: string; speciesLists: Record<string, SpeciesList> }) {
+/** The loaded list an identification's `species_list` reference names (DOI, download page, file name…). */
+export function matchSpeciesListId(params: { ref: string; speciesLists: Record<string, SpeciesList> }) {
   const { ref, speciesLists } = params
   const normalizedRef = normalizeSpeciesListRef(ref)
 
@@ -51,6 +52,12 @@ function matchSpeciesListId(params: { ref: string; speciesLists: Record<string, 
   }
 
   return undefined
+}
+
+/** The species list reference an identification row carries (its own field, else its taxon's). */
+export function speciesListRefOfRow(row: Pick<ClassificationRecord, 'species_list' | 'taxon'>): string | undefined {
+  const raw = row.species_list || readSpeciesListRef(row.taxon)
+  return typeof raw === 'string' && raw.trim() ? raw : undefined
 }
 
 function readSpeciesListRef(taxon: ClassificationRecord['taxon']) {

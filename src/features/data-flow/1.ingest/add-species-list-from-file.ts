@@ -98,7 +98,7 @@ export async function addSpeciesListFromFile(params: { file: File; projectId?: s
 }
 
 /** The file's own name, unless a different file already has it — then "name (2).csv", etc. */
-async function chooseFileNameInSpeciesFolder(params: { root: FileSystemDirectoryHandleLike; file: File }) {
+export async function chooseFileNameInSpeciesFolder(params: { root: FileSystemDirectoryHandleLike; file: File }) {
   const { root, file } = params
   const dot = file.name.lastIndexOf('.')
   const stem = dot > 0 ? file.name.slice(0, dot) : file.name
@@ -119,7 +119,7 @@ async function speciesFolderHasSameFile(params: { root: FileSystemDirectoryHandl
 }
 
 /** Same size and same first/last 64 KB — enough to tell copies of a list apart without reading 300 MB files whole. */
-async function isSameFile(a: Blob, b: Blob) {
+export async function isSameFile(a: Blob, b: Blob) {
   if (a.size !== b.size) return false
   const span = 64 * 1024
   const head = async (blob: Blob) => new Uint8Array(await blob.slice(0, span).arrayBuffer())

@@ -1,5 +1,5 @@
 import { makeZip } from 'client-zip'
-import type { PackageZipPlan } from './plan-package-zip'
+import type { PackageZipPlan, ZipFileEntry } from './plan-package-zip'
 
 export type PackageZipProgress = { done: number; total: number; path: string }
 
@@ -19,7 +19,8 @@ export const EXPORT_REPORT_NAME = 'export-report.json'
  */
 export async function writePackageZip(params: {
   plan: PackageZipPlan
-  readFile: (packageRelativePath: string) => Promise<File | null>
+  /** Reads one file; `entry.from === 'workspace'` files are at `entry.sourcePath` in the projects folder. */
+  readFile: (packageRelativePath: string, entry: ZipFileEntry) => Promise<File | null>
   writable: WritableStream<Uint8Array>
   onProgress?: (progress: PackageZipProgress) => void
   signal?: AbortSignal
@@ -41,7 +42,7 @@ export async function writePackageZip(params: {
         yield { name: entry.path, input: entry.text, lastModified: now }
         continue
       }
-      const file = await readFile(entry.path)
+      const file = await readFile(entry.path, entry)
       if (!file) {
         if (!entry.optional) missing.push(entry.path)
         continue
@@ -54,6 +55,8 @@ export async function writePackageZip(params: {
       app: 'Mothbot Classify',
       sessionCount: plan.sessionCount,
       patchCount: plan.patchCount,
+      morphospeciesCount: plan.morphospeciesCount,
+      speciesListCount: plan.speciesListCount,
       fileCount,
       missingFiles: missing,
       ...params.report,
