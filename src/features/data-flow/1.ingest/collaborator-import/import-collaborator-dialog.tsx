@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '@nanostores/react'
 import { toast } from 'sonner'
 import { MergeIcon } from 'lucide-react'
@@ -16,6 +16,7 @@ import { requireDatasetsFolderHandle } from '../datasets-folder-handle'
 import { openDatasetByFolderName } from '../open-dataset-by-folder'
 import { collaboratorSourceFromDirectory, collaboratorSourceFromZip, type CollaboratorSource } from './collaborator-source'
 import { applyCollaboratorImport, prepareCollaboratorImport, type PreparedImport } from './run-collaborator-import'
+import { findLastImport, undoLastCollaboratorImport, type ImportBackupManifest } from './undo-collaborator-import'
 
 type Props = { open: boolean; onClose: () => void }
 
@@ -46,6 +47,30 @@ async function projectRoot(): Promise<FileSystemDirectoryHandleLike | null> {
   return (await ensureReadWritePermission(root)) ? root : null
 }
 
+const MERGED_TOAST_ID = 'collaborator-import-merged'
+
+/** Takes the last import back out and reopens the project; says what happened in a toast. */
+async function undoLastImport(): Promise<boolean> {
+  toast.dismiss(MERGED_TOAST_ID)
+  const root = await projectRoot()
+  if (!root) {
+    toast.error('Write access to the project folder is needed to undo the import.')
+    return false
+  }
+  const result = await undoLastCollaboratorImport(root)
+  if (!result.ok) {
+    toast.error('Could not undo the import', { description: result.message, duration: Infinity })
+    return false
+  }
+  const folderName = activeDatasetFolderNameStore.get()
+  if (folderName) await openDatasetByFolderName({ folderName, showSuccessToast: false })
+  toast.success('Import undone', {
+    description: `Everything merged${result.from ? ` from ${result.from}` : ''} was taken back out; changes made since are kept.`,
+    duration: 8000,
+  })
+  return true
+}
+
 function ImportCollaboratorDialogBody(props: Props) {
   const { onClose } = props
   const active = useStore(mothboxNextPackageStore)
@@ -53,7 +78,29 @@ function ImportCollaboratorDialogBody(props: Props) {
   const [useTheirs, setUseTheirs] = useState<Set<string>>(new Set())
   const [flagDisagreements, setFlagDisagreements] = useState(true)
   const [addSpeciesLists, setAddSpeciesLists] = useState(true)
-  const busy = stage.kind === 'reading' || stage.kind === 'merging'
+  const [lastImport, setLastImport] = useState<ImportBackupManifest | null>(null)
+  const [undoing, setUndoing] = useState(false)
+  const busy = stage.kind === 'reading' || stage.kind === 'merging' || undoing
+
+  // The last import, if it can be undone (offered on the first screen).
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const root = await projectRoot()
+      const last = root ? await findLastImport(root) : null
+      if (!cancelled) setLastImport(last?.manifest ?? null)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function onUndo() {
+    setUndoing(true)
+    const done = await undoLastImport()
+    setUndoing(false)
+    if (done) onClose()
+  }
 
   async function prepare(source: CollaboratorSource, choices: Set<string>, flag: boolean, theirs?: PreparedImport['theirs']) {
     const root = await projectRoot()
@@ -116,6 +163,7 @@ function ImportCollaboratorDialogBody(props: Props) {
       const folderName = activeDatasetFolderNameStore.get()
       if (applied.written.length && folderName) await openDatasetByFolderName({ folderName, showSuccessToast: false })
       toast.success(applied.written.length || applied.speciesListsAdded.length ? 'Collaborator’s changes merged' : 'Nothing new to merge', {
+        id: MERGED_TOAST_ID,
         description: [
           report.newIdentifications ? count(report.newIdentifications, 'identification', 'identifications') : '',
           report.disagreementTagsAdded ? `${count(report.disagreementTagsAdded, 'disagreement', 'disagreements')} tagged` : '',
@@ -126,7 +174,8 @@ function ImportCollaboratorDialogBody(props: Props) {
         ]
           .filter(Boolean)
           .join(' · '),
-        duration: 12_000,
+        duration: 15_000,
+        ...(applied.written.length ? { action: { label: 'Undo', onClick: () => void undoLastImport() } } : {}),
       })
       onClose()
     } catch (err) {
@@ -153,9 +202,20 @@ function ImportCollaboratorDialogBody(props: Props) {
               its records are read, so a zip with images is fine. You’ll see what changes before anything is written.
             </p>
             <div className='flex gap-8'>
-              <Button onClick={() => void start(pickZip)}>Choose zip…</Button>
-              <Button variant='outline' onClick={() => void start(pickFolder)}>Choose folder…</Button>
+              <Button onClick={() => void start(pickZip)} disabled={undoing}>Choose zip…</Button>
+              <Button variant='outline' onClick={() => void start(pickFolder)} disabled={undoing}>Choose folder…</Button>
             </div>
+            {lastImport ? (
+              <div className='flex items-center gap-12 rounded border border-black/10 p-8 text-12'>
+                <span className='flex-1 text-ink-secondary'>
+                  Last import: {lastImport.from ?? 'a collaborator’s copy'}, {new Date(lastImport.importedAt).toLocaleString()}.
+                  Undo takes out what it added; changes made since stay.
+                </span>
+                <Button variant='outline' size='xsm' onClick={() => void onUndo()} disabled={undoing}>
+                  {undoing ? 'Undoing…' : 'Undo it'}
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : stage.kind === 'reading' ? (
           <p className='text-13 text-ink-secondary'>Reading {stage.label}…</p>

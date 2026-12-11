@@ -107,8 +107,35 @@ Tests:
   - A re-import saying "Nothing new".
   - A live split saving a line and surviving a reopen.
 
-Not done:
-- An Undo button.
-- A cover thumbnail beside sent morphospecies in the identify dialog.
-- Auto-selecting the sent species list for the collaborator when no identification uses it yet. They pick it once; it is listed first, from `_specieslists/`.
-- A real large project. Next step: a structural copy of Hubert's.
+### Built 2026-12-10, second round
+
+- **Undo** (`collaborator-import/undo-collaborator-import.ts`). Each import writes `import.json` into its backup folder before it writes anything else. The file lists each file it wrote, how (appended, replaced or rebuilt) and a hash of what it wrote.
+  - Undo takes the merged lines back out of appended files and keeps anything appended since, such as a new identification or tag.
+  - It restores rewritten records from the backup, but only if they're unchanged.
+  - It removes files the import created, rebuilds `current-classifications.ndjson`, and marks `import.json` with `undoneAt`.
+  - If something can't be undone cleanly, it changes nothing and names the files.
+  - Where: **Undo** on the toast after a merge, and "Last import: … **Undo it**" in the import window.
+  - Species lists the import added stay.
+- **Cover pictures** beside sent morphospecies in the identify dialog (`catalogues/morphospecies/reference-cover-thumb.tsx`), read from the package.
+- **The sent species list is chosen** when a project opened from an export has none chosen (`collaborator-import/select-sent-species-list.ts`, from `export-report.json` `speciesLists`, matched by DOI and then by file name). It waits up to 2 minutes for the projects folder's lists to load.
+- **Records-only zips are compressed** with fflate deflate, a megabyte at a time. NDJSON shrinks 10–40×: Tucson's whole records went from about 350 MB to 20.5 MB. Full exports stay on client-zip (stored, zip64, since images can pass 4 GB).
+- **Memory:** the merge reuses the open project's parsed identifications and reads from disk only the files it appends to. It never reads their `_bot.ndjson`.
+
+**Tucson in Chrome** (an OPFS records-only copy, 118,556 patches; Matt's records-only export with 2,000 IDs, 300 cluster changes and 100 tags):
+
+| Step | Result |
+|---|---|
+| Open the project | 6.9 s |
+| Export (records only) | 4.1 s, 20.5 MB |
+| Preview | 0.5 s; 242 disagreements found; heap peak 1.7 GB, including the test's own export |
+| Merge, then reopen | 7.8 s |
+| Re-import | "Nothing new", 0.6 s |
+| Undo, then reopen | 7.7 s; every file back as it was, `aq.ndjson` byte-for-byte unchanged |
+
+Small test project in Chrome:
+- The sent list was chosen on open ("Species: andrew-list").
+- The cover picture shows in the picker.
+
+Still not done:
+- Hubert's project in Chrome (not on this computer).
+- Showing sent morphospecies in the Morphospecies catalogue too; today only the identify dialog shows them.

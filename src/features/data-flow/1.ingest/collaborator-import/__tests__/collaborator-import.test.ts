@@ -39,7 +39,11 @@ async function myTexts(dir: string): Promise<RecordTexts> {
   return texts
 }
 
-async function zipBytes(plan: ReturnType<typeof planPackageZip>, readWorkspace: (p: string) => Promise<File | null> = async () => null) {
+async function zipBytes(
+  plan: ReturnType<typeof planPackageZip>,
+  readWorkspace: (p: string) => Promise<File | null> = async () => null,
+  compress = false,
+) {
   const chunks: Uint8Array[] = []
   await writePackageZip({
     plan,
@@ -52,6 +56,7 @@ async function zipBytes(plan: ReturnType<typeof planPackageZip>, readWorkspace: 
       }
     },
     writable: new WritableStream<Uint8Array>({ write: (chunk) => void chunks.push(chunk) }),
+    compress,
   })
   return Buffer.concat(chunks.map((c) => Buffer.from(c)))
 }
@@ -101,7 +106,15 @@ describe('sending changes back and importing them', () => {
           identifier_name: 'Matt',
         }) + '\n',
     })
-    const bytes = await zipBytes(plan, async (p) => (p.endsWith('.csv') ? new File(['taxonID,scientificName\n1,X\n'], 'panama.csv') : null))
+    const bytes = await zipBytes(
+      plan,
+      async (p) => (p.endsWith('.csv') ? new File(['taxonID,scientificName\n1,X\n'], 'panama.csv') : null),
+      true,
+    )
+    // Records only is compressed; Python checks the archive independently.
+    const zipDir = await mkdtemp(path.join(tmpdir(), 'records-zip-'))
+    await writeFile(path.join(zipDir, 'r.zip'), bytes)
+    execFileSync('python3', ['-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; assert any(i.compress_type == 8 for i in z.infolist())', path.join(zipDir, 'r.zip')])
 
     const source = await collaboratorSourceFromZip(new File([bytes], 'matt.zip'))
     const theirs = await readTheirSide(source)
@@ -160,5 +173,22 @@ describe('sending changes back and importing them', () => {
     const zipPath = path.join(dir, 'other.zip')
     execFileSync('python3', ['-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("notes.txt", "hi"); z.close()', zipPath])
     await expect(collaboratorSourceFromZip(new File([await readFile(zipPath)], 'other.zip'))).rejects.toThrow(/no dataset.json/)
+  })
+})
+
+describe('compressed records-only zips', () => {
+  it('are much smaller than stored ones, and read back the same', async () => {
+    const loaded = await load(root)
+    const manifestText = await readFile(path.join(root, 'dataset.json'), 'utf8')
+    // A big records file, as real projects have.
+    const plan = planPackageZip({ loaded, manifestText, recordsOnly: true })
+    const big = Array.from({ length: 20_000 }, (_, i) => JSON.stringify({ patchID: `p${i}`, tag: 'Starred', action: 'add' })).join('\n') + '\n'
+    plan.entries.push({ kind: 'text', path: '02_records/big.ndjson', text: big })
+    const stored = await zipBytes(plan)
+    const compressed = await zipBytes(plan, undefined, true)
+    expect(compressed.length).toBeLessThan(stored.length / 5)
+    const source = await collaboratorSourceFromZip(new File([compressed], 'c.zip'))
+    expect(await source.readText('02_records/big.ndjson')).toBe(big)
+    expect(await source.readText('dataset.json')).toBe(manifestText)
   })
 })

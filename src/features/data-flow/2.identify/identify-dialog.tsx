@@ -21,6 +21,7 @@ import { TaxonomyGapFillDialogContent } from './taxonomy-gap-fill-dialog'
 import { CenteredLoader } from '~/components/atomic/CenteredLoader'
 import { matchDefaultTaxa } from './default-taxa'
 import { referenceMorphospeciesStore } from '~/features/catalogues/morphospecies/reference-morphospecies'
+import { ReferenceCoverThumb } from '~/features/catalogues/morphospecies/reference-cover-thumb'
 import {
   addNonTargetCategory,
   matchNonTargetQuery,
@@ -376,6 +377,7 @@ export function IdentifyDialog(props: IdentifyDialogProps) {
                     key={'morpho:' + r.label}
                     label={r.label}
                     taxon={r.taxon}
+                    coverImage={r.coverImage}
                     onSelect={() => submitSelection(r.label, r.taxon)}
                     itemClassName='row gap-x-8 !py-8'
                   />
@@ -516,6 +518,8 @@ function RankLettersInline(props: RankLettersInlineProps) {
 type SpeciesOptionRowProps = {
   label: string
   taxon?: TaxonRecord
+  /** A sent morphospecies' cover image (package path), shown before the name. */
+  coverImage?: string
   isMorphospecies?: boolean
   onSelect: () => void
   itemClassName?: string
@@ -523,12 +527,13 @@ type SpeciesOptionRowProps = {
 }
 
 function SpeciesOptionRow(props: SpeciesOptionRowProps) {
-  const { label, taxon, isMorphospecies, onSelect, itemClassName, subtitleClassName } = props
+  const { label, taxon, coverImage, isMorphospecies, onSelect, itemClassName, subtitleClassName } = props
 
   const rankToShow = isMorphospecies ? 'morphospecies' : taxon?.taxonRank
 
   return (
     <CommandItem onSelect={onSelect} className={itemClassName}>
+      {coverImage ? <ReferenceCoverThumb path={coverImage} /> : null}
       <Column className='gap-0 flex-1'>
         <span className='text-14 line-clamp-1'>{label}</span>
         {taxon && (
@@ -764,7 +769,7 @@ type GetMorphoOptionsParams = {
   leafGroups?: Record<string, { datasetId?: string }>
   query: string
   /** Morphospecies that came with a collaborator export, offered after the ones used here. */
-  reference?: ReadonlyArray<{ name: string; taxon?: TaxonRecord }>
+  reference?: ReadonlyArray<{ name: string; taxon?: TaxonRecord; coverImage?: string }>
 }
 
 function getMorphoOptions(params: GetMorphoOptionsParams) {
@@ -790,12 +795,14 @@ function getMorphoOptions(params: GetMorphoOptionsParams) {
     map.set(key, { label, taxon, count, last })
   }
 
+  // A name also sent with the export keeps its cover image, wherever it's from.
+  const coverByKey = new Map((params.reference ?? []).map((entry) => [entry.name.trim().toLowerCase(), entry.coverImage]))
   const used = Array.from(map.values())
     .sort((a, b) => b.last - a.last || b.count - a.count || a.label.localeCompare(b.label))
-    .map((it) => ({ label: it.label, taxon: it.taxon }))
+    .map((it) => ({ label: it.label, taxon: it.taxon, coverImage: coverByKey.get(it.label.toLowerCase()) }))
   const fromExport = (params.reference ?? [])
     .filter((entry) => !map.has(entry.name.trim().toLowerCase()) && (!q || entry.name.toLowerCase().includes(q)))
-    .map((entry) => ({ label: entry.name, taxon: entry.taxon }))
+    .map((entry) => ({ label: entry.name, taxon: entry.taxon, coverImage: entry.coverImage }))
   return [...used, ...fromExport]
 }
 

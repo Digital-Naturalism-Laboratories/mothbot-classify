@@ -112,9 +112,20 @@ export type MergeReport = {
   morphospecies: { new: string[]; clashes: Array<{ name: string; mine: string; theirs: string }> }
 }
 
+/**
+ * One file to write, whole. `append`: the old text (`text.slice(0, keptLength)`) plus new
+ * lines; `replace`: a whole-file record rewritten; `derived`: rebuilt from other files
+ * (`current-classifications.ndjson`). Undo uses the kind to take the import back out.
+ */
+export type MergeWrite = {
+  path: string
+  text: string
+  kind: 'append' | 'replace' | 'derived'
+  keptLength?: number
+}
+
 export type MergePlan = {
-  /** Files to write, whole (appends are the old text plus the new lines). */
-  writes: Array<{ path: string; text: string }>
+  writes: MergeWrite[]
   report: MergeReport
 }
 
@@ -124,7 +135,15 @@ export type MergeSide = {
 }
 
 export function mergeCollaboratorRecords(params: {
-  mine: MergeSide & { patches: readonly PatchRecord[] }
+  mine: MergeSide & {
+    patches: readonly PatchRecord[]
+    /**
+     * The project's identification files already parsed (the open project's), by
+     * package-relative path. A file also given in `texts` is read from its text instead
+     * (fresh from disk: the import appends to it). Saves parsing big files twice.
+     */
+    classificationFiles?: ReadonlyArray<{ path: string; rows: ClassificationRecord[] }>
+  }
   theirs: MergeSide
   /** Whoever is importing (tags added for disagreements carry their name). */
   importerName?: string
@@ -142,7 +161,14 @@ export function mergeCollaboratorRecords(params: {
   const nowIso = now.toISOString()
   const useTheirs = params.useTheirs ?? new Set<string>()
   const style = fileKeyStyleForVersion(mine.manifest.version)
-  const writes = new Map<string, string>()
+  const writes = new Map<string, MergeWrite>()
+  const append = (path: string, lines: string) => {
+    if (!lines) return
+    const existing = mine.texts[path] ?? ''
+    const kept = existing && !existing.endsWith('\n') ? `${existing}\n` : existing
+    writes.set(path, { path, text: kept + lines, kind: 'append', keptLength: kept.length })
+  }
+  const replace = (path: string, text: string) => writes.set(path, { path, text, kind: 'replace' })
 
   const patchById = new Map(mine.patches.map((patch) => [patch.patch_id, patch]))
   const known = (patchId: string | undefined) => !!patchId && patchById.has(patchId)
@@ -174,6 +200,10 @@ export function mergeCollaboratorRecords(params: {
   const myFolder = trimSlashes(mine.manifest.folders.classifications || '03_classifications')
   const theirFolder = trimSlashes(theirs.manifest.folders.classifications || '03_classifications')
   const myFiles = filesIn(mine.texts, myFolder).map((path) => ({ path, rows: parseClassificationRecords(mine.texts[path] ?? '') }))
+  for (const file of mine.classificationFiles ?? []) {
+    if (!myFiles.some((f) => f.path === file.path)) myFiles.push({ path: file.path, rows: file.rows })
+  }
+  myFiles.sort((a, b) => a.path.localeCompare(b.path))
   const seenIds = new Set<string>()
   const seenContent = new Set<string>()
   // Machine rows are never taken, so only people's rows need remembering.
@@ -203,14 +233,18 @@ export function mergeCollaboratorRecords(params: {
   if (appended.length) {
     const mergedFiles = myFiles.map((file) => ({ path: file.path, rows: [...file.rows] }))
     for (const [path, rows] of appendedByPath) {
-      writes.set(path, appendText(mine.texts[path] ?? '', serializePackageRows(rows, style)))
+      append(path, serializePackageRows(rows, style))
       const file = mergedFiles.find((f) => f.path === path)
       if (file) for (const row of rows) file.rows.push(row)
       else mergedFiles.push({ path, rows: [...rows] })
     }
     const currentPath = mine.manifest.records.current_classifications
     if (currentPath) {
-      writes.set(currentPath, buildCurrentClassificationsNdjson({ classificationFiles: mergedFiles, occurrenceIdByPatch, style }))
+      writes.set(currentPath, {
+        path: currentPath,
+        text: buildCurrentClassificationsNdjson({ classificationFiles: mergedFiles, occurrenceIdByPatch, style }),
+        kind: 'derived',
+      })
     }
   }
 
@@ -337,7 +371,7 @@ export function mergeCollaboratorRecords(params: {
     }
   }
   if (newTagChanges.length) {
-    writes.set(PACKAGE_PATCH_TAGS_RECORD, appendText(mine.texts[PACKAGE_PATCH_TAGS_RECORD] ?? '', serializeNdjsonLines(newTagChanges)))
+    append(PACKAGE_PATCH_TAGS_RECORD, serializeNdjsonLines(newTagChanges))
   }
 
   const myTagNames = new Set(ndjsonObjects(mine.texts[PACKAGE_TAGS_RECORD] ?? '').map((row) => tagKey(String(row.name ?? ''))))
@@ -349,7 +383,7 @@ export function mergeCollaboratorRecords(params: {
     newTagLines.push(row)
     report.newTags.push(String(row.name).trim())
   }
-  if (newTagLines.length) writes.set(PACKAGE_TAGS_RECORD, appendText(mine.texts[PACKAGE_TAGS_RECORD] ?? '', serializeNdjsonLines(newTagLines)))
+  if (newTagLines.length) append(PACKAGE_TAGS_RECORD, serializeNdjsonLines(newTagLines))
 
   // ── Non-Target categories ────────────────────────────────────────────────
   const myCategories = new Set(parseNonTargetCategories(mine.texts[PACKAGE_NON_TARGET_CATEGORIES_RECORD] ?? ''))
@@ -362,10 +396,7 @@ export function mergeCollaboratorRecords(params: {
     report.newNonTargetCategories.push(key)
   }
   if (newCategoryLines.length) {
-    writes.set(
-      PACKAGE_NON_TARGET_CATEGORIES_RECORD,
-      appendText(mine.texts[PACKAGE_NON_TARGET_CATEGORIES_RECORD] ?? '', newCategoryLines.join('\n') + '\n'),
-    )
+    append(PACKAGE_NON_TARGET_CATEGORIES_RECORD, newCategoryLines.join('\n') + '\n')
   }
 
   // ── Cluster changes ──────────────────────────────────────────────────────
@@ -400,10 +431,7 @@ export function mergeCollaboratorRecords(params: {
     })
     report.renumberedClusters = renumbered.renumbered
     report.clusterChanges = renumbered.changes.length
-    writes.set(
-      PACKAGE_CLUSTER_CHANGES_RECORD,
-      appendText(mine.texts[PACKAGE_CLUSTER_CHANGES_RECORD] ?? '', serializeClusterChanges(renumbered.changes)),
-    )
+    append(PACKAGE_CLUSTER_CHANGES_RECORD, serializeClusterChanges(renumbered.changes))
   }
 
   // ── Whole-file records: add what's missing; conflicts keep yours unless chosen ──
@@ -428,7 +456,7 @@ export function mergeCollaboratorRecords(params: {
       linksChanged = true
     }
   }
-  if (linksChanged) writes.set(PACKAGE_MORPHO_LINKS_RECORD, serializePackageRows(morphoLinksMapToRecords(myLinks), style))
+  if (linksChanged) replace(PACKAGE_MORPHO_LINKS_RECORD, serializePackageRows(morphoLinksMapToRecords(myLinks), style))
 
   // Morphospecies covers (only to a detection this project has)
   const myCovers = morphoCoverRecordsToMap(parseRows(parseMorphoCoverRecords, mine.texts[PACKAGE_MORPHO_COVERS_RECORD]))
@@ -447,7 +475,7 @@ export function mergeCollaboratorRecords(params: {
       coversChanged = true
     }
   }
-  if (coversChanged) writes.set(PACKAGE_MORPHO_COVERS_RECORD, serializePackageRows(morphoCoversToRecords(myCovers), style))
+  if (coversChanged) replace(PACKAGE_MORPHO_COVERS_RECORD, serializePackageRows(morphoCoversToRecords(myCovers), style))
 
   // Deployment details (only deployments this project has)
   const deploymentsPath = mine.manifest.records.deployments ?? '02_records/deployments.ndjson'
@@ -467,7 +495,7 @@ export function mergeCollaboratorRecords(params: {
     }
     return row
   })
-  if (deploymentsChanged) writes.set(deploymentsPath, serializePackageRows(mergedDeployments, style))
+  if (deploymentsChanged) replace(deploymentsPath, serializePackageRows(mergedDeployments, style))
 
   // Device types and power setups (by id)
   const mergeById = <T extends object>(
@@ -499,7 +527,7 @@ export function mergeCollaboratorRecords(params: {
         }
       }
     }
-    if (changed) writes.set(path, serialize(mineRows))
+    if (changed) replace(path, serialize(mineRows))
     return added
   }
   report.added.deviceTypes = mergeById(
@@ -535,10 +563,10 @@ export function mergeCollaboratorRecords(params: {
       clusterChanges: report.clusterChanges,
       conflictsTakenFromThem: report.conflicts.filter((c) => useTheirs.has(c.id)).length,
     }
-    writes.set(PACKAGE_IMPORTS_RECORD, appendText(mine.texts[PACKAGE_IMPORTS_RECORD] ?? '', JSON.stringify(line) + '\n'))
+    append(PACKAGE_IMPORTS_RECORD, JSON.stringify(line) + '\n')
   }
 
-  return { writes: [...writes].map(([path, text]) => ({ path, text })), report }
+  return { writes: [...writes.values()], report }
 }
 
 /**
@@ -626,12 +654,6 @@ function filesIn(texts: RecordTexts, folder: string): string[] {
   return Object.keys(texts)
     .filter((path) => path.startsWith(`${folder}/`) && path.endsWith('.ndjson') && !path.slice(folder.length + 1).includes('/'))
     .sort()
-}
-
-function appendText(existing: string, lines: string): string {
-  if (!lines) return existing
-  const prefix = existing && !existing.endsWith('\n') ? `${existing}\n` : existing
-  return prefix + lines
 }
 
 function stableJson(value: unknown): string {

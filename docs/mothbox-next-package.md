@@ -72,7 +72,11 @@ A detection starts in Mothbot Process's cluster (`patches.ndjson` `cluster_id`).
 - project tags and Non-Target categories are joined;
 - iNaturalist links, morphospecies covers, deployment details, device types, power setups: what you don't have is added; where you both differ, yours is kept unless you tick theirs in the preview.
 
-Where a new identification differs from someone else's latest one, the detection is tagged **Needs attention** (a switch in the preview). Rows about detections the project doesn't have are skipped. Every file about to change is first copied to `_backups/import-<time>/` and checked. Each import appends a line to `02_records/imports.ndjson` (`importedAt`, `importedBy`, `from`, `exportedAt`, `people`, counts). Species lists in the copy that this computer doesn't have can be added to `_processed/_specieslists/` in the projects folder. Importing the same copy twice adds nothing. Code: `src/features/mothbox-next/merge-collaborator-records.ts`, `src/features/data-flow/1.ingest/collaborator-import/`.
+Where a new identification differs from someone else's latest one, the detection is tagged **Needs attention** (a switch in the preview). Rows about detections the project doesn't have are skipped. Every file about to change is first copied to `_backups/import-<time>/` and checked. Each import appends a line to `02_records/imports.ndjson` (`importedAt`, `importedBy`, `from`, `exportedAt`, `people`, counts). Species lists in the copy that this computer doesn't have can be added to `_processed/_specieslists/` in the projects folder. Importing the same copy twice adds nothing.
+
+**Undo.** The backup folder also holds `import.json`: for each file the import wrote, how (`append`, `replace`, `derived`), its length and a hash. Undo removes just the merged lines from appended files (later lines stay), restores replaced records only if unchanged, removes files the import created, rebuilds `current-classifications.ndjson`, and sets `undoneAt`. If any file changed in a way that can't be undone cleanly, nothing is touched.
+
+Records-only zips are deflated (NDJSON shrinks 10–40×); full exports are stored, with zip64. A project opened from an export, with no species list chosen yet, gets the one `export-report.json` marks `chosen`. Code: `src/features/mothbox-next/merge-collaborator-records.ts`, `src/features/data-flow/1.ingest/collaborator-import/`.
 
 ## Convert legacy data
 

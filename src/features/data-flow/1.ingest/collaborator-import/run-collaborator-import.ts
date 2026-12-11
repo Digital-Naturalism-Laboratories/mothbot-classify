@@ -23,7 +23,6 @@ import { speciesListsStore } from '~/features/data-flow/2.identify/species-list.
 import { gbifSidecarPathForCsv } from '~/models/taxonomy/species-list-source'
 import {
   fileExistsAt,
-  listNdjsonPathsInFolder,
   readFileBlob,
   readTextFile,
   writeBlobFile,
@@ -35,6 +34,8 @@ import { chooseFileNameInSpeciesFolder, isSameFile } from '../add-species-list-f
 import { COPIED_SPECIES_LISTS_DIR, loadWorkspaceSpeciesLists } from '../load-workspace-species-lists'
 import { ZIP_SPECIES_LISTS_DIR } from '~/features/data-flow/4.export/package-zip/plan-package-zip'
 import type { CollaboratorSource } from './collaborator-source'
+import type { ClassificationRecord } from '~/features/mothbox-next/records'
+import { IMPORT_BACKUP_MANIFEST, importBackupManifest } from './undo-collaborator-import'
 
 const RECORDS_FOLDER = '02_records'
 
@@ -74,7 +75,8 @@ export async function readTheirSide(source: CollaboratorSource): Promise<TheirSi
     if (text !== null) texts[path] = text
   }
   for (const path of await source.listFiles(classifications)) {
-    if (!path.endsWith('.ndjson')) continue
+    // Machine identifications are Process's and never taken: don't read them (they can be 100 MB).
+    if (!path.endsWith('.ndjson') || path.endsWith('/_bot.ndjson')) continue
     const text = await source.readText(path)
     if (text !== null) texts[path] = text
   }
@@ -91,11 +93,23 @@ export async function readTheirSide(source: CollaboratorSource): Promise<TheirSi
   return { manifest, texts, ...(exportedAt ? { exportedAt } : {}), speciesListPaths }
 }
 
-/** Reads this project's record files from disk (by package-relative path). */
-export async function readMySide(root: FileSystemDirectoryHandleLike): Promise<MergeSide & { packageRoot: string }> {
+/**
+ * Reads this project's record files from disk (by package-relative path): the ones the
+ * merge reads, and the identification files their copy would append to. The other
+ * identification files (the machine's can be 100 MB) come parsed from the open project.
+ */
+export async function readMySide(
+  root: FileSystemDirectoryHandleLike,
+  theirs: TheirSide,
+): Promise<MergeSide & { packageRoot: string; classificationFiles: Array<{ path: string; rows: ClassificationRecord[] }> }> {
   const active = mothboxNextPackageStore.get()
   if (!active?.loaded) throw new Error('Open the project first.')
   const { manifest, packageRoot } = active
+  const relative = (path: string) => {
+    const clean = path.replaceAll('\\', '/').replace(/^\.?\/+/, '')
+    const prefix = packageRoot.replace(/^\.?\/+|\/+$/g, '')
+    return prefix && clean.startsWith(`${prefix}/`) ? clean.slice(prefix.length + 1) : clean
+  }
   const texts: RecordTexts = {}
   // Only the record files the merge reads (not patches or patch sources: those can be
   // hundreds of MB), and every identification file.
@@ -104,11 +118,16 @@ export async function readMySide(root: FileSystemDirectoryHandleLike): Promise<M
     if (await fileExistsAt(root, full)) texts[rel] = await readTextFile(root, full)
   }
   const classifications = (manifest.folders.classifications || '03_classifications').replace(/^\/+|\/+$/g, '')
-  for (const path of await listNdjsonPathsInFolder(root, joinPackagePath(packageRoot, classifications))) {
-    const rel = packageRoot ? path.slice(packageRoot.replace(/\/+$/, '').length + 1) : path
-    texts[rel] = await readTextFile(root, path)
+  const theirFolder = (theirs.manifest.folders.classifications || '03_classifications').replace(/^\/+|\/+$/g, '')
+  for (const path of Object.keys(theirs.texts)) {
+    if (!path.startsWith(`${theirFolder}/`)) continue
+    const name = path.slice(theirFolder.length + 1)
+    if (name === '_bot.ndjson' || name.includes('/')) continue
+    const mine = `${classifications}/${name}`
+    if (await fileExistsAt(root, joinPackagePath(packageRoot, mine))) texts[mine] = await readTextFile(root, joinPackagePath(packageRoot, mine))
   }
-  return { manifest, texts, packageRoot }
+  const classificationFiles = active.loaded.classificationFiles.map((file) => ({ path: relative(file.path), rows: file.rows }))
+  return { manifest, texts, packageRoot, classificationFiles }
 }
 
 /** Reads both sides and merges them in memory. Writes nothing. */
@@ -125,7 +144,7 @@ export async function prepareCollaboratorImport(params: {
   const active = mothboxNextPackageStore.get()
   if (!active?.loaded) throw new Error('Open the project first.')
   const theirs = params.theirs ?? (await readTheirSide(source))
-  const mine = await readMySide(root)
+  const mine = await readMySide(root, theirs)
   const plan = mergeCollaboratorRecords({
     mine: { ...mine, patches: active.loaded.patches },
     theirs,
@@ -189,12 +208,25 @@ export async function applyCollaboratorImport(params: {
 
   let backupFolder: string | null = null
   if (writes.length) {
-    backupFolder = joinPackagePath(packageRoot, `${BACKUPS_DIR}/${backupStamp(params.now, 'import')}`)
+    const now = params.now ?? new Date()
+    backupFolder = joinPackagePath(packageRoot, `${BACKUPS_DIR}/${backupStamp(now, 'import')}`)
+    const existed = new Set<string>()
     for (const write of writes) {
       if (!(await fileExistsAt(root, at(write.path)))) continue
+      existed.add(write.path)
       const bytes = await readBytes(root, at(write.path))
       await writeChecked(root, `${backupFolder}/${write.path}`, bytes, write.path)
     }
+    // What this import writes, for Undo (written before the files, so an interrupted
+    // import can still be undone).
+    const manifest = importBackupManifest({
+      writes,
+      existed,
+      importedAt: now.toISOString(),
+      importedBy: currentHumanIdentifierName(),
+      from: prepared.source.label,
+    })
+    await writeTextFile(root, `${backupFolder}/${IMPORT_BACKUP_MANIFEST}`, JSON.stringify(manifest, null, 2) + '\n')
     for (const write of writes) await writeTextFile(root, at(write.path), write.text)
   }
 

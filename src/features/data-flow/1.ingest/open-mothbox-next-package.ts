@@ -1,4 +1,4 @@
-import { originalSourceFolderStore } from '~/features/mothbox-next/active-package'
+import { mothboxNextPackageStore, originalSourceFolderStore } from '~/features/mothbox-next/active-package'
 import { migratePackageToCamelCaseIfNeeded, type CamelCaseMigrationResult } from '~/features/mothbox-next/migrate-package-to-camel-case'
 import { ensureReadWritePermission } from '~/features/data-flow/3.persist/files.persistence'
 import { toast } from 'sonner'
@@ -15,6 +15,7 @@ import { migrateLegacyMorphoLinksInPackage } from '~/features/mothbox-next/morph
 import { syncMorphoCoversWithPackage } from '~/features/mothbox-next/morpho-covers-package'
 import { loadTagsForOpenedPackage } from '~/features/tags/tags-store'
 import { loadReferenceMorphospecies } from '~/features/catalogues/morphospecies/reference-morphospecies'
+import { selectSentSpeciesListIfNoneChosen } from './collaborator-import/select-sent-species-list'
 import { patchesStore } from '~/stores/entities/5.patches'
 import { migratePackageSourceToArchiveIfNeeded } from '~/features/mothbox-next/migrate-package-source-to-archive'
 import { normalizeIndexedPathsToPackageRoot } from '~/features/mothbox-next/package-indexed-access'
@@ -137,6 +138,7 @@ export async function openMothboxNextPackageFromHandle(
       await syncMorphoCoversForOpenedPackage(handle)
       await loadTagsForOpenedPackage(handle)
       await loadReferenceMorphospecies(handle)
+      selectSentSpeciesListForOpenedPackage(handle)
       const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
       if (morphoLinks.importedCount > 0) {
         console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -185,6 +187,7 @@ export async function openMothboxNextPackageFromHandle(
     await syncMorphoCoversForOpenedPackage(handle)
     await loadTagsForOpenedPackage(handle)
     await loadReferenceMorphospecies(handle)
+    selectSentSpeciesListForOpenedPackage(handle)
     const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
     if (morphoLinks.importedCount > 0) {
       console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -211,6 +214,15 @@ export async function openMothboxNextPackageFromHandle(
     toast.error('Could not open project', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
     return { ok: false, message }
   }
+}
+
+/** A collaborator export's species list is chosen for it, unless one is chosen already. In the background. */
+function selectSentSpeciesListForOpenedPackage(handle: FileSystemDirectoryHandleLike) {
+  const projectId = mothboxNextPackageStore.get()?.manifest.dataset_id
+  if (!projectId) return
+  void selectSentSpeciesListIfNoneChosen({ packageHandle: handle, projectId }).catch((err) =>
+    console.warn('🚨 openPackage: could not choose the sent species list', err),
+  )
 }
 
 /** Loads the package's morpho covers (seeding them once from the old browser-wide covers). Never fails the open. */

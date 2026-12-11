@@ -178,6 +178,8 @@ function PackageZipDialogBody(props: Props) {
         writable: target.writable,
         onProgress: setProgress,
         signal: controller.signal,
+        // A records-only zip is small and mostly text: deflate it (NDJSON shrinks 10–40×).
+        compress: recordsOnly,
         report: {
           datasetID: active.manifest.dataset_id,
           recordsOnly,
@@ -259,8 +261,8 @@ function PackageZipDialogBody(props: Props) {
               <span className='flex-1'>
                 Records only
                 <span className='block text-11 text-ink-secondary'>
-                  Identifications, tags and cluster changes without any images — small enough to email. Use it to send your
-                  changes back; they are merged with “Import a collaborator’s changes”.
+                  Identifications, tags, cluster changes and other records, compressed, without any images. Use it to send
+                  your changes back; they are merged with “Import a collaborator’s changes”.
                 </span>
               </span>
               <Switch checked={recordsOnly} onCheckedChange={setRecordsOnly} disabled={running} />
