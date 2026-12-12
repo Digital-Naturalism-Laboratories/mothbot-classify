@@ -1,3 +1,5 @@
+import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
+import { identifiedAboveClass } from '~/features/left-panel/higher-rank'
 import { useStore } from '@nanostores/react'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { useHotkey } from '~/utils/use-hotkey'
@@ -47,7 +49,7 @@ import { patchHasTag, patchTagsStore } from '~/features/tags/tags-store'
 import { TagDialog } from '~/features/tags/tag-dialog'
 import { ANY_TAG } from '~/features/left-panel/tags-section'
 
-type TaxonSelection = { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string } | undefined
+type TaxonSelection = { rank: TaxonRank; name: string } | undefined
 
 export function NightView(props: { leafGroupId: string }) {
   const { leafGroupId } = props
@@ -207,7 +209,7 @@ export function NightView(props: { leafGroupId: string }) {
   // Sync selection with URL search params (bucket, rank, name)
   const search = router.state.location.search as unknown as {
     bucket?: 'auto' | 'user'
-    rank?: 'class' | 'order' | 'family' | 'genus' | 'species'
+    rank?: TaxonRank
     name?: string
   }
 
@@ -735,7 +737,7 @@ export function NightView(props: { leafGroupId: string }) {
 }
 
 type TaxonomyNode = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
   count: number
   children?: TaxonomyNode[]
@@ -795,6 +797,11 @@ function buildTaxonomyTreeForLeafGroup(params: { detections: Record<string, any>
       if (genus) path.push({ rank: 'genus', name: genus })
       if (speciesName) path.push({ rank: 'species', name: speciesName })
     }
+    // An identification above class (Animalia, Arthropoda) gets a row at its own rank.
+    if (path.length === 0) {
+      const higher = identifiedAboveClass(d as DetectionEntity)
+      if (higher) path.push(higher)
+    }
     if (path.length === 0) continue
     let currentLevel = roots
     for (const seg of path) {
@@ -844,7 +851,11 @@ function filterPatchesByTaxon(params: {
     // Use same logic as getLabelForMorphoKey: prefer taxon.species, fallback to morphospecies
     const speciesName = tax?.species || morphospecies
     let matches = false
-    if (selectedTaxon?.rank === 'class') matches = tax?.class === selectedTaxon?.name
+    if (selectedTaxon?.rank === 'kingdom' || selectedTaxon?.rank === 'phylum') {
+      // The row counts identifications that stop at this rank, so it shows just those.
+      const higher = det ? identifiedAboveClass(det) : undefined
+      matches = higher?.rank === selectedTaxon.rank && higher.name === selectedTaxon.name
+    } else if (selectedTaxon?.rank === 'class') matches = tax?.class === selectedTaxon?.name
     else if (selectedTaxon?.rank === 'order') matches = tax?.order === selectedTaxon?.name
     else if (selectedTaxon?.rank === 'family') matches = tax?.family === selectedTaxon?.name
     else if (selectedTaxon?.rank === 'genus') matches = tax?.genus === selectedTaxon?.name
@@ -912,7 +923,7 @@ function expandLeftPanelPathForSelection(params: {
 }) {
   const { selectedBucket, selectedTaxon, leafGroupIds, detections } = params
   if (!selectedBucket || !selectedTaxon) return
-  if (selectedTaxon.rank === 'class') return
+  if (selectedTaxon.rank === 'class' || selectedTaxon.rank === 'kingdom' || selectedTaxon.rank === 'phylum') return
 
   let match: DetectionEntity | undefined
   for (const d of Object.values(detections || {})) {
@@ -990,17 +1001,16 @@ function parseBucketFromSearch(params: {
   return search?.bucket === 'user' || search?.bucket === 'auto' ? search.bucket : undefined
 }
 
+const TAXON_RANKS: readonly TaxonRank[] = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'species']
+
 function parseTaxonFromSearch(params: { search?: { bucket?: 'auto' | 'user'; rank?: string; name?: string } }): {
-  validRank: 'class' | 'order' | 'family' | 'genus' | 'species' | undefined
+  validRank: TaxonRank | undefined
   name: string
 } {
   const { search } = params
   const rank = search?.rank
   const name = (search?.name ?? '').trim()
-  const validRank =
-    rank === 'class' || rank === 'order' || rank === 'family' || rank === 'genus' || rank === 'species'
-      ? (rank as 'class' | 'order' | 'family' | 'genus' | 'species')
-      : undefined
+  const validRank = TAXON_RANKS.includes(rank as TaxonRank) ? (rank as TaxonRank) : undefined
   return { validRank, name }
 }
 
@@ -1018,7 +1028,7 @@ function navigateToTaxonSelection(params: {
   singleLeafDataset?: boolean
 }) {
   const { router, routeContext, taxon, bucket, singleLeafDataset } = params
-  const search: { bucket?: 'auto' | 'user'; rank?: 'class' | 'order' | 'family' | 'genus' | 'species'; name?: string } = {
+  const search: { bucket?: 'auto' | 'user'; rank?: TaxonRank; name?: string } = {
     bucket,
   }
 

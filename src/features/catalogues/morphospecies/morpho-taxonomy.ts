@@ -1,3 +1,4 @@
+import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import { normalizeMorphoKey } from '~/models/taxonomy/morphospecies'
 import type { DetectionEntity } from '~/stores/entities/detections'
 import {
@@ -17,7 +18,7 @@ export type MorphoCatalogItem = {
 }
 
 export type MorphoTaxonSelection = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
 }
 

@@ -1,3 +1,4 @@
+import type { TaxonRank } from './taxonomy-prefix'
 import React from 'react'
 import { useStore } from '@nanostores/react'
 import { EllipsisIcon } from 'lucide-react'
@@ -27,10 +28,10 @@ export type TaxonomySectionProps = {
   title: string
   nodes?: TaxonomyNode[]
   bucket: 'auto' | 'user'
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
   emptyText: string
@@ -119,6 +120,23 @@ export function TaxonomySection(props: TaxonomySectionProps) {
                 selectedTaxon={selectedTaxon}
                 selectedBucket={selectedBucket}
                 onSelectTaxon={onSelectTaxon}
+              />
+            )
+          }
+          // Identifications above class (Animalia, Arthropoda): a row of their own, nothing below.
+          if (node.rank === 'kingdom' || node.rank === 'phylum') {
+            return (
+              <TaxonomyRow
+                key={`${node.rank}-${node.name}`}
+                rank={node.rank}
+                name={node.name}
+                count={node.count}
+                selected={selectedBucket === bucket && selectedTaxon?.rank === node.rank && selectedTaxon?.name === node.name}
+                onSelect={() => {
+                  clearPatchSelection()
+                  onSelectTaxon({ taxon: { rank: node.rank, name: node.name }, bucket })
+                }}
+                isAbsoluteLast={isInLastBranch}
               />
             )
           }
@@ -245,10 +263,10 @@ function ClassNode(props: {
   bucket: 'auto' | 'user'
   classNode: TaxonomyNode
   isInLastBranch?: boolean
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
 }) {
@@ -303,10 +321,10 @@ function OrderNode(props: {
   orderNode: TaxonomyNode
   className?: string
   isInLastBranch?: boolean
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
 }) {
@@ -376,10 +394,10 @@ function FamilyNode(props: {
   orderName: string
   familyNode: TaxonomyNode
   isInLastBranch?: boolean
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
 }) {
@@ -439,10 +457,10 @@ function StandaloneGenusNode(props: {
   bucket: 'auto' | 'user'
   genusNode: TaxonomyNode
   isInLastBranch?: boolean
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
 }) {
@@ -504,10 +522,10 @@ function GenusNode(props: {
   familyName?: string
   genusNode: TaxonomyNode
   isInLastBranch?: boolean
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
 }) {

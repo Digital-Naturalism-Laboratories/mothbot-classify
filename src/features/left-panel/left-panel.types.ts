@@ -1,10 +1,11 @@
+import type { TaxonRank } from './taxonomy-prefix'
 export type NightWarnings = {
   jsonWithoutPhotoCount?: number
   missingPatchImageCount?: number
 }
 
 export type TaxonomyNode = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
   count: number
   children?: TaxonomyNode[]
@@ -59,10 +60,10 @@ export type LeafGroupLeftPanelProps = {
   availableBotAlgorithms?: string[]
   selectedBotAlgorithm?: string
   onBotAlgorithmChange?: (algorithm: string) => void
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
   warnings?: NightWarnings

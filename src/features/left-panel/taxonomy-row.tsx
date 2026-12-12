@@ -2,11 +2,11 @@ import { Icon } from '~/components/atomic/Icon'
 import { ClickableRow } from './clickable-row'
 import { CircleMinusIcon, CirclePlusIcon } from 'lucide-react'
 import { Row } from '~/styles'
-import { getTaxonomyPrefix } from './taxonomy-prefix'
+import { getTaxonomyPrefix, type TaxonRank } from './taxonomy-prefix'
 import { getElbowClassName, getStemDownClassName, TREE_LINE_LAYOUT } from './taxonomy-tree-lines'
 
 export type TaxonomyRowProps = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
   count: number
   selected?: boolean

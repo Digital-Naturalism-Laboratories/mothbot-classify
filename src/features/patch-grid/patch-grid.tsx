@@ -1,3 +1,4 @@
+import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import { useStore } from '@nanostores/react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useHotkey } from '~/utils/use-hotkey'
@@ -44,7 +45,7 @@ type GridBlockHeader = {
   kind: 'header'
   key: string
   title: string
-  rank?: 'class' | 'order' | 'family' | 'genus' | 'species' | 'morphospecies'
+  rank?: TaxonRank | 'morphospecies'
   count: number
 }
 
@@ -59,7 +60,7 @@ export type PatchGridProps = {
   onOpenPatchDetail: (id: string) => void
   loading?: boolean
   onImageProgress?: (loaded: number, total: number) => void
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   /** Group patches under taxonomic headers. Off ⇒ one flat list. */
   groupByTaxon?: boolean
@@ -526,7 +527,7 @@ function buildGridBlocks(params: {
   orderedIds: string[]
   detections: Record<string, DetectionEntity>
   columns: number
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   /** Render one flat list instead of per-taxon blocks. */
   flatten?: boolean
@@ -547,6 +548,19 @@ function buildGridBlocks(params: {
   if (selectedBucket === 'user' && selectedTaxon?.name === 'ERROR') {
     out.push({ kind: 'header', key: 'hdr:errors', title: 'Non-Target', rank: 'species', count: orderedIds.length })
     addRowBlocks({ itemIds: orderedIds, columns, keyPrefix: 'row:errors', out })
+    return out
+  }
+
+  // Identifications above class (Animalia, Arthropoda): one block under their own header.
+  if (selectedTaxon?.rank === 'kingdom' || selectedTaxon?.rank === 'phylum') {
+    out.push({
+      kind: 'header',
+      key: `hdr:${selectedTaxon.rank}:${selectedTaxon.name}`,
+      title: selectedTaxon.name,
+      rank: selectedTaxon.rank,
+      count: orderedIds.length,
+    })
+    addRowBlocks({ itemIds: orderedIds, columns, keyPrefix: `row:${selectedTaxon.rank}:${selectedTaxon.name}`, out })
     return out
   }
 
@@ -644,7 +658,7 @@ function buildGridBlocks(params: {
 }
 
 function getFlatHeaderForClusterSort(params: {
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   count: number
   hasMachineIdentification?: boolean
@@ -953,7 +967,7 @@ function computeItemWidth(params: { containerWidth: number; columns: number; gap
 
 function GroupHeader(props: {
   title: string
-  rank?: 'class' | 'order' | 'family' | 'genus' | 'species' | 'morphospecies'
+  rank?: TaxonRank | 'morphospecies'
   count: number
   className?: string
 }) {

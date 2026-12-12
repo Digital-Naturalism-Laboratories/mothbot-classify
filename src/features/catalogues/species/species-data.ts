@@ -1,3 +1,4 @@
+import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import type { TaxonomyNode } from '~/features/left-panel/left-panel.types'
 import { buildCatalogScopeCounts } from '~/features/catalogues/shared/catalog-utils'
 import {
@@ -22,7 +23,7 @@ export type SpeciesPreviewPair = {
 }
 
 export type SpeciesTaxonSelection = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
 }
 
