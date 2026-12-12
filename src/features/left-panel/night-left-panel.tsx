@@ -82,8 +82,8 @@ export function LeafGroupLeftPanel(props: LeafGroupLeftPanelProps) {
     onNightPartChange,
     tagCounts = [],
     taggedCount = 0,
-    selectedTag = null,
-    onSelectTag,
+    selectedTags = [],
+    onSelectTags,
     className,
   } = props
 
@@ -243,10 +243,11 @@ export function LeafGroupLeftPanel(props: LeafGroupLeftPanelProps) {
         onSelectTaxon={onSelectTaxon}
         emptyText='No identifications yet'
         errorsCount={errorCountForNight}
+        nonTargetNodes={props.nonTargetCategories}
       />
 
-      {onSelectTag ? (
-        <TagsSection className='mt-16' counts={tagCounts} taggedCount={taggedCount} selected={selectedTag} onSelect={onSelectTag} />
+      {onSelectTags ? (
+        <TagsSection className='mt-16' counts={tagCounts} taggedCount={taggedCount} selected={selectedTags} onSelect={onSelectTags} />
       ) : null}
 
       <div className='mt-auto pt-16'>

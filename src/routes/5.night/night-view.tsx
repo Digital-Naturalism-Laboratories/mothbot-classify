@@ -1,5 +1,6 @@
 import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import { identifiedAboveClass } from '~/features/left-panel/higher-rank'
+import { buildNonTargetTree, isInNonTargetCategory, nonTargetSelectionPath } from '~/features/left-panel/non-target-tree'
 import { useStore } from '@nanostores/react'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { useHotkey } from '~/utils/use-hotkey'
@@ -45,9 +46,9 @@ import {
 import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import { buildNightParts, formatNightPartTimeRange } from '~/features/night-parts/night-parts'
 import { toast } from 'sonner'
-import { patchHasTag, patchTagsStore } from '~/features/tags/tags-store'
+import { patchTagsStore } from '~/features/tags/tags-store'
 import { TagDialog } from '~/features/tags/tag-dialog'
-import { ANY_TAG } from '~/features/left-panel/tags-section'
+import { matchesTagFilter } from '~/features/left-panel/tag-filter'
 
 type TaxonSelection = { rank: TaxonRank; name: string } | undefined
 
@@ -66,7 +67,7 @@ export function NightView(props: { leafGroupId: string }) {
   const [identifyOpen, setIdentifyOpen] = useState(false)
   const [tagDialogOpen, setTagDialogOpen] = useState(false)
   // Kept across sessions, so "Starred" can be followed from night to night.
-  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const [selectedTags, setSelectedTags] = useState<string[]>([])
   const patchTags = useStore(patchTagsStore)
   const [selectedBucket, setSelectedBucket] = useState<'auto' | 'user' | undefined>('auto')
   const [sizeThreshold, setSizeThreshold] = useState(0)
@@ -369,6 +370,15 @@ export function NightView(props: { leafGroupId: string }) {
       ).length,
     [partDetections, activeNightIds],
   )
+  const nonTargetCategories = useMemo(
+    () =>
+      buildNonTargetTree(
+        Object.values(partDetections)
+          .filter((d) => activeNightIds.has(d.leafGroupId) && d.detectedBy === 'user' && d.isError === true)
+          .map((d) => d.label),
+      ),
+    [partDetections, activeNightIds],
+  )
   const taxonomyAuto = useMemo(() => buildTaxonomyTreeForLeafGroup({ detections: partDetections, leafGroupIds: activeNightIds, bucket: 'auto' }), [partDetections, activeNightIds])
   const taxonomyUser = useMemo(() => buildTaxonomyTreeForLeafGroup({ detections: partDetections, leafGroupIds: activeNightIds, bucket: 'user' }), [partDetections, activeNightIds])
   const totalDetections = useMemo(
@@ -408,11 +418,8 @@ export function NightView(props: { leafGroupId: string }) {
       sizeThreshold: clampedSizeThreshold,
       blurLimit: hasBlurData ? blurLimit : 100,
     })
-    if (!selectedTag) return result
-    return result.filter((patch) =>
-      selectedTag === ANY_TAG ? (patchTags[patch.id]?.length ?? 0) > 0 : patchHasTag(patchTags[patch.id], selectedTag),
-    )
-  }, [partList, partDetections, selectedTaxon, selectedBucket, clampedSizeThreshold, hasBlurData, blurLimit, selectedTag, patchTags])
+    return result.filter((patch) => matchesTagFilter(patchTags[patch.id], selectedTags))
+  }, [partList, partDetections, selectedTaxon, selectedBucket, clampedSizeThreshold, hasBlurData, blurLimit, selectedTags, patchTags])
   const totalPatches = list.length
   const selectedCount = useMemo(() => Array.from(selected ?? []).filter((id) => !!id).length, [selected])
   const selectedDetectionIds = useMemo(() => Array.from(selected ?? []), [selected])
@@ -668,6 +675,7 @@ export function NightView(props: { leafGroupId: string }) {
         shownCountByNight={shownCountByNight}
         onDetectorChange={onDetectorChange}
         errorCount={visibleErrorCount}
+        nonTargetCategories={nonTargetCategories}
         nightParts={nightPartOptions.length > 1 ? nightPartOptions : undefined}
         nightPartsTotal={list.length}
         selectedNightPart={nightPartChoice === 'all' ? 'all' : Math.min(nightPartChoice, Math.max(0, nightPartOptions.length - 1))}
@@ -680,8 +688,8 @@ export function NightView(props: { leafGroupId: string }) {
         onBotAlgorithmChange={onBotAlgorithmChange}
         tagCounts={tagCounts}
         taggedCount={taggedCount}
-        selectedTag={selectedTag}
-        onSelectTag={setSelectedTag}
+        selectedTags={selectedTags}
+        onSelectTags={setSelectedTags}
         selectedTaxon={selectedTaxon as any}
         selectedBucket={selectedBucket}
         onSelectTaxon={({ taxon, bucket }) => {
@@ -830,10 +838,13 @@ function filterPatchesByTaxon(params: {
   selectedBucket?: 'auto' | 'user'
 }) {
   const { patches, detections, selectedTaxon, selectedBucket } = params
-  // Special handling: selecting 'ERROR' (species-level placeholder) under Identified filters by isError
-  if (selectedBucket === 'user' && selectedTaxon?.name === 'ERROR') {
-    const result = patches.filter((p) => (detections?.[p.id] as any)?.isError === true)
-    return result
+  // Non-Target (`ERROR`) or one of its categories (`ERROR/Error/Blur`) under Human reviewed.
+  const nonTargetPath = selectedBucket === 'user' ? nonTargetSelectionPath(selectedTaxon) : undefined
+  if (nonTargetPath) {
+    return patches.filter((p) => {
+      const det = detections?.[p.id]
+      return det?.isError === true && det.detectedBy === 'user' && isInNonTargetCategory(det.label, nonTargetPath)
+    })
   }
   if (!selectedTaxon && selectedBucket) {
     const result = patches.filter((p) => {

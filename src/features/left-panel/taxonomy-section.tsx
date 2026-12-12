@@ -20,6 +20,7 @@ import { collapsedKeysStore, collapseMany, expandMany, makeKey, toggleKey } from
 import { CountsRow } from './counts-row'
 import { ClickableRow } from './clickable-row'
 import type { TaxonomyNode } from './left-panel.types'
+import { NON_TARGET_SELECTION, nonTargetSelectionName, type NonTargetNode } from './non-target-tree'
 import { TaxonomyRow } from './taxonomy-row'
 import { cn } from '~/styles/classed'
 import { getBranchSpineProps } from './taxonomy-tree-lines'
@@ -37,6 +38,8 @@ export type TaxonomySectionProps = {
   emptyText: string
   className?: string
   errorsCount?: number
+  /** Non-Target categories, shown under the Non-Target row like taxa. */
+  nonTargetNodes?: NonTargetNode[]
   aggregateLabel?: string
   aggregateCount?: number
   alwaysShowAggregate?: boolean
@@ -79,7 +82,7 @@ export function TaxonomySection(props: TaxonomySectionProps) {
 
   const allCount = aggregateCount ?? (nodes || []).reduce((acc, n) => acc + (n?.count || 0), 0)
   const isAllSelected = !selectedTaxon && selectedBucket === bucket
-  const isErrorsSelected = selectedBucket === 'user' && selectedTaxon?.name === 'ERROR'
+  const isErrorsSelected = selectedBucket === 'user' && selectedTaxon?.name === NON_TARGET_SELECTION
   const errorsRowIsLast = bucket === 'user' && hasErrors
   const lastNodeIndex = (nodes?.length || 0) - 1
 
@@ -169,16 +172,27 @@ export function TaxonomySection(props: TaxonomySectionProps) {
         })}
 
         {errorsRowIsLast ? (
-          <CountsRow
-            label='Non-Target'
-            count={errorsCount || 0}
-            selected={isErrorsSelected}
-            isAbsoluteLast
-            onSelect={() => {
-              clearPatchSelection()
-              onSelectTaxon({ taxon: { rank: 'species', name: 'ERROR' }, bucket: 'user' })
-            }}
-          />
+          props.nonTargetNodes?.length ? (
+            <NonTargetBranch
+              count={errorsCount || 0}
+              nodes={props.nonTargetNodes}
+              selected={isErrorsSelected}
+              selectedTaxon={selectedTaxon}
+              selectedBucket={selectedBucket}
+              onSelectTaxon={onSelectTaxon}
+            />
+          ) : (
+            <CountsRow
+              label='Non-Target'
+              count={errorsCount || 0}
+              selected={isErrorsSelected}
+              isAbsoluteLast
+              onSelect={() => {
+                clearPatchSelection()
+                onSelectTaxon({ taxon: { rank: 'species', name: NON_TARGET_SELECTION }, bucket: 'user' })
+              }}
+            />
+          )
         ) : null}
 
         {!hasNodes && !showAggregate && !hasErrors ? (
@@ -635,6 +649,109 @@ function allKeysFor(nodes: TaxonomyNode[], bucket: 'auto' | 'user'): string[] {
     }
   }
   return keys
+}
+
+type SelectTaxon = TaxonomySectionProps['onSelectTaxon']
+
+/** The Non-Target row with its categories below it, collapsible like a class. */
+function NonTargetBranch(props: {
+  count: number
+  nodes: NonTargetNode[]
+  selected: boolean
+  selectedTaxon?: TaxonomySectionProps['selectedTaxon']
+  selectedBucket?: 'auto' | 'user'
+  onSelectTaxon: SelectTaxon
+}) {
+  const collapsedSet = useStore(collapsedKeysStore)
+  const key = makeKey({ bucket: 'user', rank: 'non-target', path: '' })
+  const expanded = !collapsedSet.has(key)
+  return (
+    <div>
+      <TaxonomyRow
+        rank='species'
+        prefix={null}
+        name='Non-Target'
+        count={props.count}
+        selected={props.selected}
+        onSelect={() => {
+          clearPatchSelection()
+          props.onSelectTaxon({ taxon: { rank: 'species', name: NON_TARGET_SELECTION }, bucket: 'user' })
+        }}
+        canToggle
+        hasChildren
+        expanded={expanded}
+        onToggleExpanded={() => toggleKey(key)}
+        hasExpandedChildren={expanded}
+        isAbsoluteLast={!expanded}
+      />
+      {expanded ? (
+        <IndentedBranch directRowCount={props.nodes.length}>
+          {props.nodes.map((node, index) => (
+            <NonTargetCategoryNode
+              key={node.name}
+              node={node}
+              isInLastBranch={index === props.nodes.length - 1}
+              selectedTaxon={props.selectedTaxon}
+              selectedBucket={props.selectedBucket}
+              onSelectTaxon={props.onSelectTaxon}
+            />
+          ))}
+        </IndentedBranch>
+      ) : null}
+    </div>
+  )
+}
+
+function NonTargetCategoryNode(props: {
+  node: NonTargetNode
+  isInLastBranch: boolean
+  selectedTaxon?: TaxonomySectionProps['selectedTaxon']
+  selectedBucket?: 'auto' | 'user'
+  onSelectTaxon: SelectTaxon
+}) {
+  const { node, isInLastBranch, selectedTaxon, selectedBucket, onSelectTaxon } = props
+  const collapsedSet = useStore(collapsedKeysStore)
+  const key = makeKey({ bucket: 'user', rank: 'non-target', path: node.path.join('/') })
+  const hasChildren = node.children.length > 0
+  const expanded = !collapsedSet.has(key)
+  const hasExpandedChildren = hasChildren && expanded
+  const name = nonTargetSelectionName(node.path)
+  return (
+    <div>
+      <TaxonomyRow
+        rank='species'
+        prefix={null}
+        name={node.name}
+        count={node.count}
+        selected={selectedBucket === 'user' && selectedTaxon?.name === name}
+        onSelect={() => {
+          clearPatchSelection()
+          onSelectTaxon({ taxon: { rank: 'species', name }, bucket: 'user' })
+        }}
+        inBranch
+        canToggle={hasChildren}
+        hasChildren={hasChildren}
+        expanded={expanded}
+        onToggleExpanded={() => toggleKey(key)}
+        hasExpandedChildren={hasExpandedChildren}
+        isAbsoluteLast={isInLastBranch && !hasExpandedChildren}
+      />
+      {hasExpandedChildren ? (
+        <IndentedBranch directRowCount={node.children.length}>
+          {node.children.map((child, index) => (
+            <NonTargetCategoryNode
+              key={child.name}
+              node={child}
+              isInLastBranch={isInLastBranch && index === node.children.length - 1}
+              selectedTaxon={selectedTaxon}
+              selectedBucket={selectedBucket}
+              onSelectTaxon={onSelectTaxon}
+            />
+          ))}
+        </IndentedBranch>
+      ) : null}
+    </div>
+  )
 }
 
 function IndentedBranch(props: { directRowCount: number; className?: string; children: React.ReactNode }) {

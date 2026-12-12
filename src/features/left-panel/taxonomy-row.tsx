@@ -19,6 +19,8 @@ export type TaxonomyRowProps = {
   isMorphoSpecies?: boolean
   hasExpandedChildren?: boolean
   isAbsoluteLast?: boolean
+  /** Replaces the rank letter; null shows none (Non-Target categories). */
+  prefix?: string | null
 }
 
 export function TaxonomyRow(props: TaxonomyRowProps) {
@@ -37,7 +39,7 @@ export function TaxonomyRow(props: TaxonomyRowProps) {
     hasExpandedChildren,
     isAbsoluteLast,
   } = props
-  const prefix = getTaxonomyPrefix({ rank, isMorpho: isMorphoSpecies })
+  const prefix = props.prefix === undefined ? getTaxonomyPrefix({ rank, isMorpho: isMorphoSpecies }) : (props.prefix ?? undefined)
   const showStemDown = !!(expanded && hasChildren)
 
   return (
