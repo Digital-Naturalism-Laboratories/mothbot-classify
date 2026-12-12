@@ -1,10 +1,11 @@
+import type { TaxonRank } from './taxonomy-prefix'
 export type NightWarnings = {
   jsonWithoutPhotoCount?: number
   missingPatchImageCount?: number
 }
 
 export type TaxonomyNode = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
   count: number
   children?: TaxonomyNode[]
@@ -50,6 +51,8 @@ export type LeafGroupLeftPanelProps = {
   onDetectorChange?: (detectorId: string) => void
   /** User-flagged errors for the night, scoped to the visible detector run. */
   errorCount?: number
+  /** Their Non-Target categories (Error › Blur, Abiotic, …), shown under the Non-Target row. */
+  nonTargetCategories?: import('./non-target-tree').NonTargetNode[]
   /** Present only when the night is too large to show at once (see night-parts.ts). */
   nightParts?: Array<{ label: string; count: number }>
   /** Patches in the whole night, for the large-night notice. */
@@ -59,17 +62,18 @@ export type LeafGroupLeftPanelProps = {
   availableBotAlgorithms?: string[]
   selectedBotAlgorithm?: string
   onBotAlgorithmChange?: (algorithm: string) => void
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   onSelectTaxon: (params: {
-    taxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+    taxon?: { rank: TaxonRank; name: string }
     bucket: 'auto' | 'user'
   }) => void
   warnings?: NightWarnings
   /** Tags in use in the patches shown, with counts (see tags-section.tsx). */
   tagCounts?: Array<{ tag: string; count: number }>
   taggedCount?: number
-  selectedTag?: string | null
-  onSelectTag?: (tag: string | null) => void
+  /** Ticked tags (`ANY_TAG` for any tag); empty for no tag filter. */
+  selectedTags?: string[]
+  onSelectTags?: (tags: string[]) => void
   className?: string
 }

@@ -704,6 +704,7 @@ function DeploymentsList(props: DeploymentsListProps) {
       projectId={projectId}
       deployment={dep}
       deviceType={groups ? undefined : knownDeviceType(deviceFeatures.get(dep.id))}
+      hasDeviceType={!!knownDeviceType(deviceFeatures.get(dep.id))}
       deviceName={deviceNameOf(deviceNames, dep.id)}
       nights={nights}
       progressIndex={progressIndex}
@@ -742,6 +743,8 @@ type DeploymentItemProps = Pick<HierarchyStores, 'nights'> & {
   showDeploymentTag?: boolean
   /** Its device (deviceID): a name, null when none is set (a notice shows), undefined when not known here. */
   deviceName?: string | null
+  /** It has a device type, even when `deviceType` isn't shown (rows grouped under their type). */
+  hasDeviceType?: boolean
   progressIndex: ProgressIndex
   collapsed: CollapsedState
   onToggleDeployment: (deploymentId: string) => void
@@ -749,7 +752,7 @@ type DeploymentItemProps = Pick<HierarchyStores, 'nights'> & {
 }
 
 function DeploymentItem(props: DeploymentItemProps) {
-  const { projectId, deployment, deviceType, nameOverride, showDeploymentTag, deviceName, nights, progressIndex, collapsed, onToggleDeployment, isTopLevel = false } = props
+  const { projectId, deployment, deviceType, hasDeviceType, nameOverride, showDeploymentTag, deviceName, nights, progressIndex, collapsed, onToggleDeployment, isTopLevel = false } = props
   const prog = progressIndex.byDeployment[deployment.id] ?? { total: 0, identified: 0 }
   const nightsForDep = useMemo(() => getNightsForDeployment({ nights, deploymentId: deployment.id }), [nights, deployment.id])
   const hasNights = nightsForDep.length > 0
@@ -779,7 +782,12 @@ function DeploymentItem(props: DeploymentItemProps) {
                 {nameOverride ?? deployment.name}
               </ProjectsTreeExpandTitle>
             </div>
-            <DeploymentDetails showDeploymentTag={showDeploymentTag} deviceName={deviceName} deviceType={deviceType} />
+            <DeploymentDetails
+              showDeploymentTag={showDeploymentTag}
+              deviceName={deviceName}
+              deviceType={deviceType}
+              hasDeviceType={hasDeviceType}
+            />
           </div>
           <InlineProgress total={prog.total} identified={prog.identified} activity={prog} />
         </div>
@@ -888,28 +896,42 @@ function deviceNameOf(names: DeviceNames, deploymentId: string): string | null |
 }
 
 /**
- * Beside a deployment's name: a "deployment" tag, and its device, or a notice when none is
- * set (the photos' metadata didn't say and nobody chose one), which opens the Devices dialog.
+ * Beside a deployment's name: a "deployment" tag, its device (which one, e.g. SnappySloth)
+ * and its device type. When the device isn't named (the photos' metadata didn't say and
+ * nobody typed it), a notice opens the Devices dialog. It says "device name not set" when
+ * the type is known, so it doesn't read as contradicting the type shown beside it.
  */
-function DeploymentDetails(props: { showDeploymentTag?: boolean; deviceName?: string | null; deviceType?: string }) {
+function DeploymentDetails(props: {
+  showDeploymentTag?: boolean
+  deviceName?: string | null
+  /** The type's name, to show (left out when the rows are grouped under their type). */
+  deviceType?: string
+  /** The deployment has a device type, shown or not. */
+  hasDeviceType?: boolean
+}) {
   const { showDeploymentTag, deviceName, deviceType } = props
+  const hasDeviceType = props.hasDeviceType ?? !!deviceType
   return (
     <div className='ml-8 flex shrink-0 items-center gap-6 text-12'>
       {showDeploymentTag ? (
         <span className='rounded bg-neutral-100 px-6 py-1 text-11 text-neutral-500'>deployment</span>
       ) : null}
       {deviceName ? <span className='text-neutral-500'>{deviceName}</span> : null}
+      {deviceType ? <span className='text-neutral-400'>{deviceType}</span> : null}
       {deviceName === null ? (
         <button
           type='button'
-          title='No device is set for this deployment: its photos’ metadata didn’t name one. Set it in Devices.'
+          title={
+            hasDeviceType
+              ? 'The device type is set, but not which device this was (its name, e.g. SnappySloth): the photos’ metadata didn’t say. Set it in Devices › Deployments.'
+              : 'Neither which device this was (its name, e.g. SnappySloth) nor its device type is set: the photos’ metadata didn’t say. Set them in Devices › Deployments.'
+          }
           className='rounded bg-amber-50 px-6 py-1 text-11 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100'
           onClick={() => deviceEditorStore.set('deployments')}
         >
-          no device set
+          {hasDeviceType ? 'device name not set' : 'no device set'}
         </button>
       ) : null}
-      {deviceType ? <span className='text-neutral-400'>{deviceType}</span> : null}
     </div>
   )
 }

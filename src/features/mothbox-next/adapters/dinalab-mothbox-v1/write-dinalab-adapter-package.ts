@@ -131,6 +131,12 @@ export async function writeDinalabMothboxV1Package(params: {
         source_prefix: packageRelativeSourcePrefix || null,
         hierarchy_key: hierarchy.leaf.key,
         source_layout_kind: folderKind ?? 'legacy-root',
+        // Folders of detection files the session-folder rule left out (session-folders.ts).
+        left_out_folders: (built.leftOutFolders ?? []).map((entry) => ({
+          folder: entry.folder,
+          reason: entry.kind,
+          detection_files: entry.detectionFiles,
+        })),
       },
       null,
       2,

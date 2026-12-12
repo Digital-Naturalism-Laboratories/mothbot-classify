@@ -9,11 +9,13 @@
  *
  *   02_records/patch-tags.ndjson  every time someone tags or untags a detection:
  *     {"patchID":"…","tag":"Starred","action":"add","changedAt":"…","changedBy":"AQ"}
- *     A detection's tags are those whose latest line says "add". Lines are only appended,
- *     so the history of who tagged what stays in the file.
+ *     A detection's tags are those whose latest line (by `changedAt`, then position) says
+ *     "add". Lines are only appended, so the history of who tagged what stays in the file.
  *
  * Tags match by name regardless of case and spacing ("needs  Attention" is "Needs attention").
  */
+import { inEffectOrder } from './cluster-changes-package'
+
 export const PACKAGE_TAGS_RECORD = '02_records/tags.ndjson'
 export const PACKAGE_PATCH_TAGS_RECORD = '02_records/patch-tags.ndjson'
 
@@ -87,7 +89,9 @@ export function parsePatchTagChanges(text: string): PatchTagChange[] {
 /** Each detection's current tags, replaying the changes in order (the latest line wins). */
 export function currentPatchTags(changes: Iterable<PatchTagChange>): Record<string, string[]> {
   const byPatch = new Map<string, Map<string, string>>()
-  for (const change of changes) {
+  // The latest change wins: by time, then by position (a merged-in collaborator's older
+  // lines sit after yours in the file).
+  for (const change of inEffectOrder([...changes])) {
     let tags = byPatch.get(change.patchID)
     if (!tags) {
       tags = new Map()

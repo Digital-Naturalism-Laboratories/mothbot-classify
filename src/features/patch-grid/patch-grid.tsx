@@ -1,3 +1,6 @@
+import { nonTargetSelectionPath, nonTargetTitle } from '~/features/left-panel/non-target-tree'
+import { nonTargetPathOf } from '~/models/non-target'
+import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import { useStore } from '@nanostores/react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useHotkey } from '~/utils/use-hotkey'
@@ -44,7 +47,7 @@ type GridBlockHeader = {
   kind: 'header'
   key: string
   title: string
-  rank?: 'class' | 'order' | 'family' | 'genus' | 'species' | 'morphospecies'
+  rank?: TaxonRank | 'morphospecies'
   count: number
 }
 
@@ -59,7 +62,7 @@ export type PatchGridProps = {
   onOpenPatchDetail: (id: string) => void
   loading?: boolean
   onImageProgress?: (loaded: number, total: number) => void
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   /** Group patches under taxonomic headers. Off ⇒ one flat list. */
   groupByTaxon?: boolean
@@ -526,7 +529,7 @@ function buildGridBlocks(params: {
   orderedIds: string[]
   detections: Record<string, DetectionEntity>
   columns: number
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   /** Render one flat list instead of per-taxon blocks. */
   flatten?: boolean
@@ -544,9 +547,35 @@ function buildGridBlocks(params: {
     return out
   }
 
-  if (selectedBucket === 'user' && selectedTaxon?.name === 'ERROR') {
-    out.push({ kind: 'header', key: 'hdr:errors', title: 'Non-Target', rank: 'species', count: orderedIds.length })
-    addRowBlocks({ itemIds: orderedIds, columns, keyPrefix: 'row:errors', out })
+  // Non-Target or one of its categories: a block per category, like taxa.
+  if (selectedBucket === 'user' && nonTargetSelectionPath(selectedTaxon)) {
+    const byCategory = new Map<string, { path: string[]; ids: string[] }>()
+    for (const id of orderedIds) {
+      const path = nonTargetPathOf(detections?.[id]?.label)
+      const key = path.join('/').toLowerCase()
+      const group = byCategory.get(key) ?? { path, ids: [] }
+      group.ids.push(id)
+      byCategory.set(key, group)
+    }
+    const groups = [...byCategory.values()].sort((a, b) => b.ids.length - a.ids.length || a.path.join('/').localeCompare(b.path.join('/')))
+    for (const group of groups) {
+      const title = nonTargetTitle(group.path)
+      out.push({ kind: 'header', key: `hdr:errors:${title}`, title, count: group.ids.length })
+      addRowBlocks({ itemIds: group.ids, columns, keyPrefix: `row:errors:${title}`, out })
+    }
+    return out
+  }
+
+  // Identifications above class (Animalia, Arthropoda): one block under their own header.
+  if (selectedTaxon?.rank === 'kingdom' || selectedTaxon?.rank === 'phylum') {
+    out.push({
+      kind: 'header',
+      key: `hdr:${selectedTaxon.rank}:${selectedTaxon.name}`,
+      title: selectedTaxon.name,
+      rank: selectedTaxon.rank,
+      count: orderedIds.length,
+    })
+    addRowBlocks({ itemIds: orderedIds, columns, keyPrefix: `row:${selectedTaxon.rank}:${selectedTaxon.name}`, out })
     return out
   }
 
@@ -644,15 +673,16 @@ function buildGridBlocks(params: {
 }
 
 function getFlatHeaderForClusterSort(params: {
-  selectedTaxon?: { rank: 'class' | 'order' | 'family' | 'genus' | 'species'; name: string }
+  selectedTaxon?: { rank: TaxonRank; name: string }
   selectedBucket?: 'auto' | 'user'
   count: number
   hasMachineIdentification?: boolean
 }): GridBlockHeader {
   const { selectedTaxon, selectedBucket, count, hasMachineIdentification = true } = params
 
-  if (selectedBucket === 'user' && selectedTaxon?.name === 'ERROR') {
-    return { kind: 'header', key: 'hdr:cluster:errors', title: 'Non-Target', rank: 'species', count }
+  const nonTargetPath = selectedBucket === 'user' ? nonTargetSelectionPath(selectedTaxon) : undefined
+  if (nonTargetPath) {
+    return { kind: 'header', key: 'hdr:cluster:errors', title: nonTargetTitle(nonTargetPath), count }
   }
 
   if (selectedTaxon?.name) {
@@ -953,7 +983,7 @@ function computeItemWidth(params: { containerWidth: number; columns: number; gap
 
 function GroupHeader(props: {
   title: string
-  rank?: 'class' | 'order' | 'family' | 'genus' | 'species' | 'morphospecies'
+  rank?: TaxonRank | 'morphospecies'
   count: number
   className?: string
 }) {

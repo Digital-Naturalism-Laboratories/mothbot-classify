@@ -1,3 +1,4 @@
+import type { DeploymentRecord } from '~/features/mothbox-next/records'
 import { useMemo, useState } from 'react'
 import { useStore } from '@nanostores/react'
 import { toast } from 'sonner'
@@ -565,6 +566,13 @@ function PowerEditor(props: {
   )
 }
 
+/** Where a deployment's device name came from, under its box. */
+const DEVICE_NAME_FROM_LABEL: Record<NonNullable<DeploymentRecord['device_name_from']>, string> = {
+  'photo-metadata': 'from the photos’ metadata',
+  'session-folder': 'from the session folders’ names',
+  person: 'set by hand',
+}
+
 function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: boolean }) {
   const { allTypes, unsavedTypes } = props
   const loaded = useStore(mothboxNextPackageStore)?.loaded
@@ -610,7 +618,9 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
         <thead>
           <tr className='text-left text-11 uppercase tracking-wide text-ink-secondary'>
             <th className='py-4 pr-12 font-semibold'>Deployment</th>
-            <th className='py-4 pr-12 font-semibold'>Device</th>
+            <th className='py-4 pr-12 font-semibold'>
+              Device name <span className='font-normal normal-case tracking-normal'>(which one, e.g. SnappySloth)</span>
+            </th>
             <th className='py-4 font-semibold'>Device type</th>
           </tr>
         </thead>
@@ -623,9 +633,12 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
                   className='rounded border border-black/15 px-6 py-4 bg-transparent w-[180px]'
                   value={names[d.deployment_id] ?? ''}
                   placeholder='Not set'
-                  aria-label={`Device for ${d.deployment_id}`}
+                  aria-label={`Device name for ${d.deployment_id}`}
                   onChange={(e) => setNames({ ...names, [d.deployment_id]: e.target.value })}
                 />
+                {!nameChanged(d) && d.device_name ? (
+                  <span className='block pt-2 text-11 text-ink-secondary'>{DEVICE_NAME_FROM_LABEL[d.device_name_from ?? 'photo-metadata']}</span>
+                ) : null}
               </td>
               <td className='py-6'>
                 <select className='rounded border border-black/15 px-6 py-4 bg-transparent min-w-[240px]'
@@ -642,7 +655,11 @@ function DeploymentAssignments(props: { allTypes: DeviceType[]; unsavedTypes: bo
       {!deployments.length ? <p className='text-ink-secondary'>This project has no deployment records.</p> : null}
       <div className='mt-12'>
         <Button size='xsm' onClick={() => void onSave()} disabled={!changed.length || saving}>
-          {saving ? 'Saving…' : `Save devices for ${changed.length} deployment${changed.length === 1 ? '' : 's'}`}
+          {saving
+            ? 'Saving…'
+            : changed.length
+              ? `Save devices for ${changed.length} deployment${changed.length === 1 ? '' : 's'}`
+              : 'No changes to save'}
         </Button>
       </div>
     </div>

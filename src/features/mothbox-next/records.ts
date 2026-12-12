@@ -53,6 +53,11 @@ export type DeploymentRecord = {
   // Details from the field sheet or photo EXIF (ontology: Deployment, Device, Site, Location).
   /** The device's own name, e.g. SnappySloth (ontology: `deviceID`). */
   device_name?: string
+  /**
+   * Where `device_name` came from: the photos' metadata, the session folders' names (the
+   * firmware's `<deviceName>_<date>`), or a person in Classify (whose choice, even blank, stands).
+   */
+  device_name_from?: import('./device-name-from-folders').DeviceNameSource
   device_type?: string
   /** Id from the device-type list, e.g. `mothbox-pro`. */
   device_type_id?: string

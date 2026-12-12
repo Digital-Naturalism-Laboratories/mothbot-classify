@@ -9,6 +9,7 @@ import { getPhotoBaseFromPhotoId, getNightDiskPathFromPhoto } from '~/utils/path
 import { buildIdentifiedJsonShapeFromDetection } from '~/models/detection-shapes'
 import { setDetectionSaveScheduler } from './detection-persistence'
 import { setClusterOverridesSaveScheduler, saveClusterOverrides } from './cluster-overrides'
+import { saveClusterChangesForLeafGroup } from './cluster-changes'
 import { isMothboxNextIngestMode } from '~/features/data-flow/1.ingest/ingest-mode'
 import { exportUserDetectionsForMothboxNextPackage } from '~/features/mothbox-next/persist/package-fs-writer'
 import { buildLeafGroupSummary } from '~/stores/entities/night-summaries'
@@ -193,6 +194,11 @@ setClusterOverridesSaveScheduler((leafGroupId: string) => {
   const prev = pendingClusterOverridesTimers[leafGroupId]
   if (prev) window.clearTimeout(prev)
   pendingClusterOverridesTimers[leafGroupId] = window.setTimeout(() => {
+    // A project keeps cluster changes in its records (02_records/cluster-changes.ndjson).
+    if (isMothboxNextIngestMode()) {
+      void saveClusterChangesForLeafGroup(leafGroupId)
+      return
+    }
     const all = detectionsStore.get() || {}
     const overrides: Record<string, number> = {}
     for (const det of Object.values(all)) {

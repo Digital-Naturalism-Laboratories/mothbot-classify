@@ -133,7 +133,7 @@ export async function checkForNewNightsInOpenPackage(): Promise<number> {
 
   let detection: Awaited<ReturnType<typeof detectNewNightFolders>>
   try {
-    detection = await detectNewNightFolders(io)
+    detection = await detectNewNightFolders(io, { projectName: folderName })
   } catch (err) {
     console.warn('🌀 checkForNewNights: detection failed', err)
     return 0

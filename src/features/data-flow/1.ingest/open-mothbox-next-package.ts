@@ -1,4 +1,4 @@
-import { originalSourceFolderStore } from '~/features/mothbox-next/active-package'
+import { mothboxNextPackageStore, originalSourceFolderStore } from '~/features/mothbox-next/active-package'
 import { migratePackageToCamelCaseIfNeeded, type CamelCaseMigrationResult } from '~/features/mothbox-next/migrate-package-to-camel-case'
 import { ensureReadWritePermission } from '~/features/data-flow/3.persist/files.persistence'
 import { toast } from 'sonner'
@@ -14,6 +14,13 @@ import { formatFilesystemError } from '~/utils/fs-error'
 import { migrateLegacyMorphoLinksInPackage } from '~/features/mothbox-next/morpho-links-package'
 import { syncMorphoCoversWithPackage } from '~/features/mothbox-next/morpho-covers-package'
 import { loadTagsForOpenedPackage } from '~/features/tags/tags-store'
+import { loadReferenceMorphospecies } from '~/features/catalogues/morphospecies/reference-morphospecies'
+import { flushDerivedPackageFiles } from '~/features/mothbox-next/persist/derived-package-files'
+import { fillDeviceNamesFromSessionFolders } from '~/features/mothbox-next/device-name-from-folders'
+import { fileKeyStyleForVersion, serializePackageRows } from '~/features/mothbox-next/file-keys'
+import { joinPackagePath } from '~/features/mothbox-next/package-paths'
+import { writeTextFile } from '~/utils/fs-directory-handle'
+import { selectSentSpeciesListIfNoneChosen } from './collaborator-import/select-sent-species-list'
 import { patchesStore } from '~/stores/entities/5.patches'
 import { migratePackageSourceToArchiveIfNeeded } from '~/features/mothbox-next/migrate-package-source-to-archive'
 import { normalizeIndexedPathsToPackageRoot } from '~/features/mothbox-next/package-indexed-access'
@@ -73,6 +80,8 @@ export async function openMothboxNextPackageFromHandle(
   })
 
   try {
+    // The previous project's pending derived files are written before its stores go.
+    await flushDerivedPackageFiles()
     await persistPickedDirectory(handle)
     resetAllEntityStores()
 
@@ -135,6 +144,9 @@ export async function openMothboxNextPackageFromHandle(
 
       await syncMorphoCoversForOpenedPackage(handle)
       await loadTagsForOpenedPackage(handle)
+      await loadReferenceMorphospecies(handle)
+      await fillDeviceNamesForOpenedPackage(handle)
+      selectSentSpeciesListForOpenedPackage(handle)
       const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
       if (morphoLinks.importedCount > 0) {
         console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -182,6 +194,9 @@ export async function openMothboxNextPackageFromHandle(
 
     await syncMorphoCoversForOpenedPackage(handle)
     await loadTagsForOpenedPackage(handle)
+    await loadReferenceMorphospecies(handle)
+    await fillDeviceNamesForOpenedPackage(handle)
+    selectSentSpeciesListForOpenedPackage(handle)
     const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
     if (morphoLinks.importedCount > 0) {
       console.log('✅ openPackage: migrated morpho links', morphoLinks)
@@ -208,6 +223,40 @@ export async function openMothboxNextPackageFromHandle(
     toast.error('Could not open project', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
     return { ok: false, message }
   }
+}
+
+/**
+ * Deployments without a device name get the one their session folders give (the firmware's
+ * `<deviceName>_<date>`; device-name-from-folders.ts), written into the records so exports and
+ * collaborators see it. Without write access it is only shown. Never fails the open.
+ */
+async function fillDeviceNamesForOpenedPackage(handle: FileSystemDirectoryHandleLike) {
+  const active = mothboxNextPackageStore.get()
+  const loaded = active?.loaded
+  if (!active || !loaded) return
+  const { deployments, filled } = fillDeviceNamesFromSessionFolders({
+    deployments: loaded.deployments,
+    patches: loaded.patches,
+    patchSources: loaded.patchSources,
+  })
+  if (!filled) return
+  mothboxNextPackageStore.set({ ...active, loaded: { ...loaded, deployments } })
+  try {
+    const path = joinPackagePath(active.packageRoot, active.manifest.records.deployments ?? '02_records/deployments.ndjson')
+    await writeTextFile(handle, path, serializePackageRows(deployments, fileKeyStyleForVersion(active.manifest.version)))
+    console.log('✅ openPackage: device names from session folders', { filled })
+  } catch (err) {
+    console.warn('🚨 openPackage: could not save device names from session folders (shown only)', err)
+  }
+}
+
+/** A collaborator export's species list is chosen for it, unless one is chosen already. In the background. */
+function selectSentSpeciesListForOpenedPackage(handle: FileSystemDirectoryHandleLike) {
+  const projectId = mothboxNextPackageStore.get()?.manifest.dataset_id
+  if (!projectId) return
+  void selectSentSpeciesListIfNoneChosen({ packageHandle: handle, projectId }).catch((err) =>
+    console.warn('🚨 openPackage: could not choose the sent species list', err),
+  )
 }
 
 /** Loads the package's morpho covers (seeding them once from the old browser-wide covers). Never fails the open. */

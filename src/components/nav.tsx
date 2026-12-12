@@ -27,7 +27,8 @@ import { MorphoCatalogDialog } from '~/features/catalogues/morphospecies/morpho-
 import { SpeciesCatalogDialog } from '~/features/catalogues/species/species-catalog-dialog'
 import { SpeciesPicker } from '~/features/data-flow/2.identify/species-picker'
 import { $isSpeciesPickerOpen, $speciesPickerProjectId } from '~/features/data-flow/2.identify/species-picker.state'
-import { userSessionStore, clearUserSession } from '~/stores/ui'
+import { userSessionStore, openNameDialog } from '~/stores/ui'
+import { nameBadgeColors, nameBadgeLetters } from '~/utils/name-badge'
 import { Avatar, AvatarFallback } from '~/components/ui/avatar'
 import {
   DropdownMenu,
@@ -194,12 +195,18 @@ export function Nav() {
             <DropdownMenuTrigger asChild>
               <button className='rounded-full border hover:bg-neutral-50 p-2'>
                 <Avatar>
-                  <AvatarFallback>{(session?.initials || '?').toUpperCase()}</AvatarFallback>
+                  <AvatarFallback
+                    className='text-13 font-semibold'
+                    style={nameBadgeColors(session?.initials)}
+                    title={session?.initials ? `Identifying as ${session.initials}` : 'No name set'}
+                  >
+                    {nameBadgeLetters(session?.initials)}
+                  </AvatarFallback>
                 </Avatar>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align='end'>
-              <DropdownMenuItem onClick={() => void clearUserSession()}>Change user name…</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openNameDialog()}>Change user name…</DropdownMenuItem>
               <DropdownMenuItem onClick={clearSelections}>Clear</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={isAuditingDataset} onClick={onAuditDataset}>

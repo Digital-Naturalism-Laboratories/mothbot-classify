@@ -15,6 +15,7 @@ import { fileKeyStyleOfManifestText, type FileKeyStyle } from './file-keys'
 
 import type { DinalabAdapterIO, DinalabAdapterSourceIO } from './adapters/dinalab-mothbox-v1/adapter-io'
 import { buildDinalabMothboxV1Records } from './adapters/dinalab-mothbox-v1/build-dinalab-adapter-records'
+import { keepDetectionsInSessionFolders, readSessionFolderMarks } from './session-folders'
 import { PATCH_MEASUREMENTS_RECORD } from './patch-measurements'
 import { readLegacyDetectionShapes } from './legacy-detection-file'
 import type { PackageSourceLayout } from '~/features/data-flow/1.ingest/resolve-package-source-layout'
@@ -80,9 +81,19 @@ async function readTextSafe(io: DinalabAdapterIO, relativePath: string): Promise
  * Finds night folders on disk that the package's records don't cover yet.
  * Read-only — makes no writes.
  */
-export async function detectNewNightFolders(io: DinalabAdapterIO): Promise<NewNightsDetection> {
+export async function detectNewNightFolders(
+  io: DinalabAdapterIO,
+  options: { projectName?: string } = {},
+): Promise<NewNightsDetection> {
   const empty: NewNightsDetection = { folders: [], newNightFolders: [], newRunFolders: [] }
-  const botDetectionPaths = await io.source.findFiles(isBotDetectionFileName)
+  const foundPaths = await io.source.findFiles(isBotDetectionFileName)
+  // Only session folders are offered (session-folders.ts): a reference folder inside a
+  // session, or stray detections beside session folders, never become sessions.
+  const botDetectionPaths = keepDetectionsInSessionFolders({
+    paths: foundPaths,
+    marks: await readSessionFolderMarks(io.source),
+    projectName: options.projectName,
+  }).kept
   if (!botDetectionPaths.length) return empty
 
   const patchesText = await readTextSafe(io, RECORDS.patches)

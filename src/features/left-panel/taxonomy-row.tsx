@@ -2,11 +2,11 @@ import { Icon } from '~/components/atomic/Icon'
 import { ClickableRow } from './clickable-row'
 import { CircleMinusIcon, CirclePlusIcon } from 'lucide-react'
 import { Row } from '~/styles'
-import { getTaxonomyPrefix } from './taxonomy-prefix'
+import { getTaxonomyPrefix, type TaxonRank } from './taxonomy-prefix'
 import { getElbowClassName, getStemDownClassName, TREE_LINE_LAYOUT } from './taxonomy-tree-lines'
 
 export type TaxonomyRowProps = {
-  rank: 'class' | 'order' | 'family' | 'genus' | 'species'
+  rank: TaxonRank
   name: string
   count: number
   selected?: boolean
@@ -19,6 +19,8 @@ export type TaxonomyRowProps = {
   isMorphoSpecies?: boolean
   hasExpandedChildren?: boolean
   isAbsoluteLast?: boolean
+  /** Replaces the rank letter; null shows none (Non-Target categories). */
+  prefix?: string | null
 }
 
 export function TaxonomyRow(props: TaxonomyRowProps) {
@@ -37,7 +39,7 @@ export function TaxonomyRow(props: TaxonomyRowProps) {
     hasExpandedChildren,
     isAbsoluteLast,
   } = props
-  const prefix = getTaxonomyPrefix({ rank, isMorpho: isMorphoSpecies })
+  const prefix = props.prefix === undefined ? getTaxonomyPrefix({ rank, isMorpho: isMorphoSpecies }) : (props.prefix ?? undefined)
   const showStemDown = !!(expanded && hasChildren)
 
   return (

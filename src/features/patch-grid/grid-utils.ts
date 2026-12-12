@@ -1,3 +1,4 @@
+import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import type { DetectionEntity } from '~/stores/entities/detections'
 
 const DEBUG = false
@@ -142,7 +143,7 @@ export function addRowBlocks(params: {
         kind: 'header'
         key: string
         title: string
-        rank?: 'class' | 'order' | 'family' | 'genus' | 'species' | 'morphospecies'
+        rank?: TaxonRank | 'morphospecies'
         count: number
       }
   >

@@ -9,6 +9,11 @@
  *   the same way, with every row kept in order so the history travels with it.
  * - The files the records point to: each patch image, each photo's detection JSON, and —
  *   only when asked — the full-size source photos (often too large to send).
+ * - Optional: the project's morphospecies (`02_records/morphospecies.ndjson`, with each
+ *   one's cover image), and its species lists (`_specieslists/`), so the collaborator
+ *   uses the same names and list.
+ * - "Records only" leaves out every image and detection file: what a collaborator sends
+ *   back to be merged (collaborator-import/).
  *
  * Rows are written back in the package's own field-name style.
  */
@@ -21,16 +26,28 @@ import { fileKeyStyleForVersion, serializePackageRows } from '~/features/mothbox
 import { PATCH_MEASUREMENTS_RECORD } from '~/features/mothbox-next/patch-measurements'
 import { PACKAGE_SESSIONS_RECORD, serializeSessionRecords } from '~/features/mothbox-next/sessions'
 import { PACKAGE_NON_TARGET_CATEGORIES_RECORD, serializeNonTargetCategories } from '~/features/mothbox-next/non-target-categories-package'
+import { gbifSidecarPathForCsv } from '~/models/taxonomy/species-list-source'
 import { resolveSourcePhotoAssetPathForPatchSource } from '~/features/mothbox-next/migrate-package-source-to-archive'
+import {
+  PACKAGE_MORPHOSPECIES_RECORD,
+  serializeMorphospeciesCatalog,
+  type MorphospeciesEntry,
+} from '~/features/mothbox-next/morphospecies-catalog-package'
+
+/** Where species lists go in the zip (as Classify keeps lists it copies in: `_processed/_specieslists`). */
+export const ZIP_SPECIES_LISTS_DIR = '_specieslists'
 
 export type ZipTextEntry = { kind: 'text'; path: string; text: string }
 /** A file copied from the package folder, by its path relative to the package. */
 export type ZipFileEntry = {
   kind: 'file'
   path: string
-  role: 'patch' | 'nobg' | 'detection' | 'photo' | 'extra'
+  role: 'patch' | 'nobg' | 'detection' | 'photo' | 'extra' | 'morpho-cover' | 'species-list'
   /** Not every patch has one (e.g. background-removed patches); absent ones aren't reported. */
   optional?: boolean
+  /** Read from the projects folder (species lists) at `sourcePath`, not from the package. */
+  from?: 'workspace'
+  sourcePath?: string
 }
 export type ZipEntry = ZipTextEntry | ZipFileEntry
 
@@ -39,6 +56,8 @@ export type PackageZipPlan = {
   patchCount: number
   sessionCount: number
   photoCount: number
+  morphospeciesCount: number
+  speciesListCount: number
 }
 
 export function planPackageZip(params: {
@@ -52,8 +71,21 @@ export function planPackageZip(params: {
   includeSourcePhotos?: boolean
   /** Extra record files read from the package (e.g. morpho links), copied as they are. */
   extraRecordTexts?: Record<string, string>
+  /**
+   * Record files of one line per detection change (`patch-tags`, `cluster-changes`):
+   * copied with only the lines about the chosen sessions' detections.
+   */
+  patchScopedRecordTexts?: Record<string, string>
+  /** Only the records: no patch images, detection files or photos (to send changes back). */
+  recordsOnly?: boolean
+  /** The project's morphospecies (all of them, not only the chosen sessions'), with their cover images. */
+  morphospecies?: readonly MorphospeciesEntry[]
+  /** Species list files from the projects folder: `sourcePath` there, `fileName` in the zip. */
+  speciesLists?: ReadonlyArray<{ sourcePath: string; fileName: string }>
 }): PackageZipPlan {
-  const { loaded, manifestText, includeSourcePhotos = false, includeNobgPatches = false } = params
+  const { loaded, manifestText, recordsOnly = false } = params
+  const includeSourcePhotos = !recordsOnly && (params.includeSourcePhotos ?? false)
+  const includeNobgPatches = !recordsOnly && (params.includeNobgPatches ?? false)
   const style = fileKeyStyleForVersion(loaded.manifest.version)
   const records = loaded.manifest.records
   const chosen = params.cameraDayIds ? new Set(params.cameraDayIds) : null
@@ -103,6 +135,13 @@ export function planPackageZip(params: {
   for (const [path, extra] of Object.entries(params.extraRecordTexts ?? {})) {
     entries.push({ kind: 'text', path, text: extra })
   }
+  for (const [path, lines] of Object.entries(params.patchScopedRecordTexts ?? {})) {
+    entries.push({ kind: 'text', path, text: keepLinesAboutPatches(lines, patchIds) })
+  }
+  const morphospecies = params.morphospecies ?? []
+  if (morphospecies.length) {
+    entries.push({ kind: 'text', path: PACKAGE_MORPHOSPECIES_RECORD, text: serializeMorphospeciesCatalog(morphospecies) })
+  }
 
   // Every identification file, filtered, rows kept in order (the history travels too).
   for (const file of loaded.classificationFiles) {
@@ -116,20 +155,67 @@ export function planPackageZip(params: {
     const clean = normalizeRelative(path)
     if (clean && !files.has(clean)) files.set(clean, { role, ...(optional ? { optional } : {}) })
   }
-  for (const patch of patches) {
-    add(patch.asset_path, 'patch')
-    if (includeNobgPatches && /\.jpe?g$/i.test(patch.asset_path)) add(nobgPathFor(patch.asset_path), 'nobg', true)
-  }
   const photos = new Set<string>()
   for (const source of patchSources) {
-    add(source.original_bot_detection_path ?? source.metadata_path, 'detection')
     const photo = resolveSourcePhotoAssetPathForPatchSource(source)
     if (photo) photos.add(normalizeRelative(photo))
   }
-  if (includeSourcePhotos) for (const photo of photos) add(photo, 'photo')
+  if (!recordsOnly) {
+    for (const patch of patches) {
+      add(patch.asset_path, 'patch')
+      if (includeNobgPatches && /\.jpe?g$/i.test(patch.asset_path)) add(nobgPathFor(patch.asset_path), 'nobg', true)
+    }
+    for (const source of patchSources) add(source.original_bot_detection_path ?? source.metadata_path, 'detection')
+    if (includeSourcePhotos) for (const photo of photos) add(photo, 'photo')
+    for (const entry of morphospecies) if (entry.coverImage) add(entry.coverImage, 'morpho-cover', true)
+  }
   for (const [path, info] of files) entries.push({ kind: 'file', path, ...info })
 
-  return { entries, patchCount: patches.length, sessionCount: cameraDays.length, photoCount: photos.size }
+  const speciesLists = params.speciesLists ?? []
+  for (const list of speciesLists) {
+    entries.push({
+      kind: 'file',
+      path: `${ZIP_SPECIES_LISTS_DIR}/${list.fileName}`,
+      role: 'species-list',
+      from: 'workspace',
+      sourcePath: list.sourcePath,
+    })
+    // Mothbot Process's `<list>.gbif.json` (the list's DOI), when there is one.
+    entries.push({
+      kind: 'file',
+      path: `${ZIP_SPECIES_LISTS_DIR}/${gbifSidecarPathForCsv(list.fileName)}`,
+      role: 'species-list',
+      from: 'workspace',
+      sourcePath: gbifSidecarPathForCsv(list.sourcePath),
+      optional: true,
+    })
+  }
+
+  return {
+    entries,
+    patchCount: patches.length,
+    sessionCount: cameraDays.length,
+    photoCount: photos.size,
+    morphospeciesCount: morphospecies.length,
+    speciesListCount: speciesLists.length,
+  }
+}
+
+/** The NDJSON lines whose `patchID` (or `patch_id`) is one of `patchIds`; others and damaged lines are dropped. */
+export function keepLinesAboutPatches(text: string, patchIds: ReadonlySet<string>): string {
+  const kept: string[] = []
+  for (const line of (text ?? '').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const row = JSON.parse(trimmed) as { patchID?: unknown; patch_id?: unknown }
+      const id = typeof row?.patchID === 'string' ? row.patchID : typeof row?.patch_id === 'string' ? row.patch_id : ''
+      if (id && patchIds.has(id)) kept.push(trimmed)
+    } catch {
+      // a damaged line isn't copied
+    }
+  }
+  return kept.length ? kept.join('\n') + '\n' : ''
 }
 
 /** Sessions (camera days) a package has, with their patch counts, for choosing what to export. */

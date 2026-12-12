@@ -5,6 +5,8 @@ import { ArchiveIcon } from 'lucide-react'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
+import { saveUserSession, userSessionStore } from '~/stores/ui'
+import { KnownNames } from '~/components/known-names'
 import { mothboxNextPackageStore, originalSourceFolderStore } from '~/features/mothbox-next/active-package'
 import { leafGroupsStore } from '~/stores/entities/leaf-groups'
 import { idbGet } from '~/utils/index-db'
@@ -14,6 +16,14 @@ import { PACKAGE_MORPHO_LINKS_RECORD } from '~/features/mothbox-next/morpho-link
 import { PACKAGE_MORPHO_COVERS_RECORD } from '~/features/mothbox-next/morpho-covers-package'
 import { PACKAGE_DEVICE_TYPES_RECORD } from '~/features/mothbox-next/device-types-records'
 import { PACKAGE_PATCH_TAGS_RECORD, PACKAGE_TAGS_RECORD } from '~/features/mothbox-next/tags-package'
+import { PACKAGE_CLUSTER_CHANGES_RECORD } from '~/features/mothbox-next/cluster-changes-package'
+import { buildMorphospeciesCatalog } from '~/features/mothbox-next/morphospecies-catalog-package'
+import { morphoCoversStore } from '~/features/data-flow/3.persist/covers'
+import { morphoLinksStore } from '~/features/data-flow/3.persist/links'
+import { speciesListsStore } from '~/features/data-flow/2.identify/species-list.store'
+import { projectSpeciesSelectionStore } from '~/stores/species/project-species-list'
+import { requireDatasetsFolderHandle } from '~/features/data-flow/1.ingest/datasets-folder-handle'
+import { speciesListsForExport } from './export-species-lists'
 import { formatTodayYyyyMm_Dd, PACKAGE_EXPORTS_FOLDER, sanitizeForFileName } from '../export-utils'
 import { planPackageZip, sessionsForExport } from './plan-package-zip'
 import { writePackageZip, type PackageZipProgress } from './write-package-zip'
@@ -47,6 +57,33 @@ function PackageZipDialogBody(props: Props) {
   })
   const [includeNobg, setIncludeNobg] = useState(true)
   const [includePhotos, setIncludePhotos] = useState(false)
+  const [recordsOnly, setRecordsOnly] = useState(false)
+  const [includeMorpho, setIncludeMorpho] = useState(true)
+  const [includeSpeciesLists, setIncludeSpeciesLists] = useState(true)
+  const speciesLists = useStore(speciesListsStore)
+  const speciesSelection = useStore(projectSpeciesSelectionStore)
+  const covers = useStore(morphoCoversStore)
+  const links = useStore(morphoLinksStore)
+
+  // The project's morphospecies (all sessions) and the lists its identifications use.
+  const morphospecies = useMemo(
+    () =>
+      loaded
+        ? buildMorphospeciesCatalog({ determinations: loaded.resolvedClassifications, patches: loaded.patches, covers, links })
+        : [],
+    [loaded, covers, links],
+  )
+  const listsToSend = useMemo(
+    () =>
+      loaded
+        ? speciesListsForExport({
+            chosenListId: speciesSelection?.[loaded.manifest.dataset_id],
+            rows: loaded.classificationFiles.flatMap((file) => file.rows),
+            speciesLists: speciesLists || {},
+          })
+        : [],
+    [loaded, speciesSelection, speciesLists],
+  )
   const [progress, setProgress] = useState<PackageZipProgress | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -72,19 +109,29 @@ function PackageZipDialogBody(props: Props) {
 
     const datasetName = sanitizeForFileName(active.manifest.title || active.manifest.dataset_id || 'dataset')
     const scopeName = chosen.size === sessions.length ? 'all-sessions' : `${chosen.size}-session${chosen.size === 1 ? '' : 's'}`
-    const fileName = `${datasetName}_${scopeName}_${formatTodayYyyyMm_Dd()}.zip`
+    const fileName = `${datasetName}_${scopeName}${recordsOnly ? '_records' : ''}_${formatTodayYyyyMm_Dd()}.zip`
 
     const target = await openZipTarget({ root, fileName })
     if (!target) return
 
     const extraRecordTexts: Record<string, string> = {}
-    for (const path of [PACKAGE_MORPHO_LINKS_RECORD, PACKAGE_MORPHO_COVERS_RECORD, PACKAGE_DEVICE_TYPES_RECORD, PACKAGE_TAGS_RECORD, PACKAGE_PATCH_TAGS_RECORD]) {
+    for (const path of [PACKAGE_MORPHO_LINKS_RECORD, PACKAGE_MORPHO_COVERS_RECORD, PACKAGE_DEVICE_TYPES_RECORD, PACKAGE_TAGS_RECORD]) {
       try {
         extraRecordTexts[path] = await readTextFile(root, path)
       } catch {
         // optional record
       }
     }
+    // One line per detection change: only the chosen sessions' lines go.
+    const patchScopedRecordTexts: Record<string, string> = {}
+    for (const path of [PACKAGE_PATCH_TAGS_RECORD, PACKAGE_CLUSTER_CHANGES_RECORD]) {
+      try {
+        patchScopedRecordTexts[path] = await readTextFile(root, path)
+      } catch {
+        // optional record
+      }
+    }
+    const workspace = includeSpeciesLists && listsToSend.length ? await requireDatasetsFolderHandle({ mode: 'read' }) : null
     let manifestText: string
     try {
       manifestText = await readTextFile(root, 'dataset.json')
@@ -100,6 +147,10 @@ function PackageZipDialogBody(props: Props) {
       includeNobgPatches: includeNobg,
       includeSourcePhotos: includePhotos,
       extraRecordTexts,
+      patchScopedRecordTexts,
+      recordsOnly,
+      morphospecies: includeMorpho ? morphospecies : [],
+      speciesLists: workspace ? listsToSend.map((list) => ({ sourcePath: list.sourcePath, fileName: list.fileName })) : [],
     })
 
     const controller = new AbortController()
@@ -108,7 +159,11 @@ function PackageZipDialogBody(props: Props) {
     try {
       const result = await writePackageZip({
         plan,
-        readFile: async (path) => {
+        readFile: async (path, entry) => {
+          if (entry.from === 'workspace') {
+            if (!workspace || !entry.sourcePath) return null
+            return readFileBlob(workspace as FileSystemDirectoryHandleLike, entry.sourcePath).catch(() => null)
+          }
           try {
             return await readFileBlob(root, path)
           } catch {
@@ -125,7 +180,25 @@ function PackageZipDialogBody(props: Props) {
         writable: target.writable,
         onProgress: setProgress,
         signal: controller.signal,
-        report: { datasetID: active.manifest.dataset_id, includesNobgPatches: includeNobg, includesSourcePhotos: includePhotos },
+        // A records-only zip is small and mostly text: deflate it (NDJSON shrinks 10–40×).
+        compress: recordsOnly,
+        report: {
+          datasetID: active.manifest.dataset_id,
+          ...(userSessionStore.get()?.initials?.trim() ? { exportedBy: userSessionStore.get().initials!.trim() } : {}),
+          recordsOnly,
+          includesNobgPatches: !recordsOnly && includeNobg,
+          includesSourcePhotos: !recordsOnly && includePhotos,
+          ...(workspace
+            ? {
+                speciesLists: listsToSend.map((list) => ({
+                  file: `_specieslists/${list.fileName}`,
+                  name: list.name,
+                  ...(list.doi ? { doi: list.doi } : {}),
+                  chosen: list.id === speciesSelection?.[loaded.manifest.dataset_id],
+                })),
+              }
+            : {}),
+        },
       })
       toast.success('Export saved', {
         description:
@@ -164,6 +237,8 @@ function PackageZipDialogBody(props: Props) {
               and records. Unzipped, it opens in Classify as a project.
             </p>
 
+            <ExportingAs disabled={running} />
+
             <div>
               <div className='flex items-center gap-10 mb-6'>
                 <span className='font-medium'>Sessions</span>
@@ -189,18 +264,53 @@ function PackageZipDialogBody(props: Props) {
 
             <label className='flex items-center gap-12 cursor-pointer'>
               <span className='flex-1'>
+                Records only
+                <span className='block text-11 text-ink-secondary'>
+                  Identifications, tags, cluster changes and other records, compressed, without any images. Use it to send
+                  your changes back; they are merged with “Import a collaborator’s changes”.
+                </span>
+              </span>
+              <Switch checked={recordsOnly} onCheckedChange={setRecordsOnly} disabled={running} />
+            </label>
+
+            <label className={`flex items-center gap-12 cursor-pointer ${recordsOnly ? 'opacity-50' : ''}`}>
+              <span className='flex-1'>
                 Include transparent background-removed patches
                 <span className='block text-11 text-ink-secondary'>The <code>_nobg.png</code> silhouettes, where Process made them.</span>
               </span>
-              <Switch checked={includeNobg} onCheckedChange={setIncludeNobg} disabled={running} />
+              <Switch checked={includeNobg && !recordsOnly} onCheckedChange={setIncludeNobg} disabled={running || recordsOnly} />
             </label>
 
-            <label className='flex items-center gap-12 cursor-pointer'>
+            <label className={`flex items-center gap-12 cursor-pointer ${recordsOnly ? 'opacity-50' : ''}`}>
               <span className='flex-1'>
                 Include original full-size source images
                 <span className='block text-11 text-ink-secondary'>Usually much larger; leave off unless the collaborator needs them.</span>
               </span>
-              <Switch checked={includePhotos} onCheckedChange={setIncludePhotos} disabled={running} />
+              <Switch checked={includePhotos && !recordsOnly} onCheckedChange={setIncludePhotos} disabled={running || recordsOnly} />
+            </label>
+
+            <label className={`flex items-center gap-12 cursor-pointer ${morphospecies.length ? '' : 'opacity-50'}`}>
+              <span className='flex-1'>
+                Include the project’s morphospecies
+                <span className='block text-11 text-ink-secondary'>
+                  {morphospecies.length
+                    ? `${morphospecies.length === 1 ? 'Its one morphospecies, with a cover image' : `All ${morphospecies.length.toLocaleString()}, from every session, with a cover image each`}${recordsOnly ? ' (no images in a records-only zip)' : ''} — so the same names are used.`
+                    : 'This project has no morphospecies yet.'}
+                </span>
+              </span>
+              <Switch checked={includeMorpho && morphospecies.length > 0} onCheckedChange={setIncludeMorpho} disabled={running || !morphospecies.length} />
+            </label>
+
+            <label className={`flex items-center gap-12 cursor-pointer ${listsToSend.length ? '' : 'opacity-50'}`}>
+              <span className='flex-1'>
+                Include species lists
+                <span className='block text-11 text-ink-secondary truncate'>
+                  {listsToSend.length
+                    ? listsToSend.map((list) => list.name || list.fileName).join(', ')
+                    : 'No species list is chosen or used in this project.'}
+                </span>
+              </span>
+              <Switch checked={includeSpeciesLists && listsToSend.length > 0} onCheckedChange={setIncludeSpeciesLists} disabled={running || !listsToSend.length} />
             </label>
 
             {progress ? (
@@ -229,6 +339,64 @@ function PackageZipDialogBody(props: Props) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Who is exporting: the name this browser files identifications under (the person's own
+ * identification file in the zip, and `exportedBy` in its export-report.json). Changeable here.
+ */
+function ExportingAs(props: { disabled?: boolean }) {
+  const name = useStore(userSessionStore)?.initials?.trim() ?? ''
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+
+  function save() {
+    const next = draft.trim()
+    if (next) void saveUserSession({ initials: next })
+    setEditing(false)
+  }
+
+  return (
+    <div className='flex items-center gap-8 rounded border border-black/10 px-10 py-6'>
+      <span className='text-ink-secondary'>Exporting as</span>
+      {editing ? (
+        <form
+          className='flex flex-1 flex-wrap items-center gap-6'
+          onSubmit={(e) => {
+            e.preventDefault()
+            save()
+          }}
+        >
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder='Your name or initials'
+            aria-label='Your name'
+            className='min-w-0 flex-1 rounded border border-black/15 px-6 py-2 bg-transparent'
+          />
+          <Button size='xsm' type='submit' disabled={!draft.trim()}>Save</Button>
+          <Button size='xsm' variant='outline' type='button' onClick={() => setEditing(false)}>Cancel</Button>
+          <KnownNames current={draft} onPick={setDraft} className='basis-full pt-4' />
+        </form>
+      ) : (
+        <>
+          <span className='flex-1 font-semibold'>{name || <span className='font-normal text-amber-700'>no name set</span>}</span>
+          <button
+            type='button'
+            className='text-12 text-blue-600 hover:underline disabled:opacity-50'
+            disabled={props.disabled}
+            onClick={() => {
+              setDraft(name)
+              setEditing(true)
+            }}
+          >
+            Change
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 

@@ -1,8 +1,11 @@
-export type TaxonRank = 'class' | 'order' | 'family' | 'genus' | 'species'
+/** Ranks the taxonomy trees show. Kingdom and phylum appear only for identifications that stop above class. */
+export type TaxonRank = 'kingdom' | 'phylum' | 'class' | 'order' | 'family' | 'genus' | 'species'
 
 export function getTaxonomyPrefix(params: { rank: TaxonRank; isMorpho?: boolean }) {
   const { rank, isMorpho } = params
 
+  if (rank === 'kingdom') return 'K'
+  if (rank === 'phylum') return 'P'
   if (rank === 'class') {
     const prefix = 'C'
     return prefix

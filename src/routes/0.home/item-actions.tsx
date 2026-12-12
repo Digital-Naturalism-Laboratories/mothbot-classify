@@ -1,4 +1,4 @@
-import { ArchiveIcon, DownloadIcon, FoldVerticalIcon, ImageIcon, MoreHorizontal, UnfoldVerticalIcon } from 'lucide-react'
+import { ArchiveIcon, DownloadIcon, FoldVerticalIcon, ImageIcon, MergeIcon, MoreHorizontal, UnfoldVerticalIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '~/components/ui/button'
 import {
@@ -17,6 +17,7 @@ import {
 import { exportScopeDarwinCSV } from '~/features/data-flow/4.export/export-orchestrator'
 import { VisualizationDialog } from '~/features/data-flow/4.export/visualization/visualization-dialog'
 import { PackageZipDialog } from '~/features/data-flow/4.export/package-zip/package-zip-dialog'
+import { ImportCollaboratorDialog } from '~/features/data-flow/1.ingest/collaborator-import/import-collaborator-dialog'
 import type { LeafGroupEntity } from '~/stores/entities/leaf-groups'
 import { toast } from 'sonner'
 // import { exportScopeRS } from '~/features/data-flow/4.export/export-orchestrator'
@@ -85,6 +86,7 @@ export function DatasetHeaderMenu(props: DatasetHeaderMenuProps) {
   const { projectId, nights, onExpandAll, onCollapseAll, menuAlign = 'start' } = props
   const [vizOpen, setVizOpen] = useState(false)
   const [zipOpen, setZipOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
 
   return (
     <>
@@ -116,6 +118,9 @@ export function DatasetHeaderMenu(props: DatasetHeaderMenuProps) {
           <DropdownMenuItem onClick={() => setZipOpen(true)}>
             <DropdownMenuItemLabel icon={<ArchiveIcon className='h-14 w-14' />} label='Export zip for a collaborator…' />
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setImportOpen(true)}>
+            <DropdownMenuItemLabel icon={<MergeIcon className='h-14 w-14' />} label='Import a collaborator’s changes…' />
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <VisualizationDialog
@@ -124,6 +129,7 @@ export function DatasetHeaderMenu(props: DatasetHeaderMenuProps) {
         initialLeafGroupIds={Object.keys(nights)}
       />
       <PackageZipDialog open={zipOpen} onClose={() => setZipOpen(false)} initialLeafGroupIds={Object.keys(nights)} />
+      <ImportCollaboratorDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </>
   )
 }
