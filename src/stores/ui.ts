@@ -103,6 +103,13 @@ export async function saveUserSession(params: UserSession) {
     return null
   }
 }
+/** Set to open the name window with the current name filled in ("Change user name…"). */
+export const nameDialogRequestedStore = atom<boolean>(false)
+
+export function openNameDialog() {
+  nameDialogRequestedStore.set(true)
+}
+
 export async function clearUserSession() {
   userSessionStore.set({})
   try {

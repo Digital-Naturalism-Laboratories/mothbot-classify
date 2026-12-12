@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { peopleInProject } from '~/features/mothbox-next/people-in-project'
 import { cn } from '~/utils/cn'
+import { nameBadgeColors } from '~/utils/name-badge'
 
 /** The people who identified in the open project, as buttons to pick your name from. Nothing when there are none. */
 export function KnownNames(props: { current?: string; onPick: (name: string) => void; className?: string }) {
@@ -23,6 +24,7 @@ export function KnownNames(props: { current?: string; onPick: (name: string) => 
             name.toLowerCase() === current ? 'border-blue-500 bg-blue-500/10 text-blue-700' : 'border-black/15 hover:bg-black/5',
           )}
         >
+          <span className='mr-4 inline-block h-8 w-8 rounded-full align-middle' style={{ background: nameBadgeColors(name).background }} />
           {name}
         </button>
       ))}
