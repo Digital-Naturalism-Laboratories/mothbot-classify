@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '@nanostores/react'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Button } from '~/components/ui/button'
+import { KnownNames } from '~/components/known-names'
 import { appReadyStore, loadUserSession, saveUserSession, userSessionLoadedStore, userSessionStore } from '~/stores/ui'
 
 export function UserInitialsDialog() {
@@ -51,6 +52,10 @@ export function UserInitialsDialog() {
             autoCorrect='off'
             data-1p-ignore
           />
+          <KnownNames current={initials} onPick={setInitials} className='mb-4' />
+          <p className='text-12 text-ink-secondary'>
+            Your identifications are saved under this name. Pick yours if you’ve worked on this project before, or type a new one.
+          </p>
 
           <DialogFooter>
             <Button type='submit' disabled={!initials.trim()}>

@@ -42,6 +42,8 @@ const RECORDS_FOLDER = '02_records'
 
 export type TheirSide = MergeSide & {
   exportedAt?: string
+  /** Who exported the copy (their name in Classify), from export-report.json. */
+  exportedBy?: string
   /** Species list files in their copy (`_specieslists/…csv`). */
   speciesListPaths: string[]
 }
@@ -83,15 +85,17 @@ export async function readTheirSide(source: CollaboratorSource): Promise<TheirSi
   }
 
   let exportedAt: string | undefined
+  let exportedBy: string | undefined
   try {
-    const report = JSON.parse((await source.readText('export-report.json')) ?? '{}') as { exportedAt?: unknown }
+    const report = JSON.parse((await source.readText('export-report.json')) ?? '{}') as { exportedAt?: unknown; exportedBy?: unknown }
     if (typeof report.exportedAt === 'string') exportedAt = report.exportedAt
+    if (typeof report.exportedBy === 'string' && report.exportedBy.trim()) exportedBy = report.exportedBy.trim()
   } catch {
     exportedAt = undefined
   }
 
   const speciesListPaths = (await source.listFiles(ZIP_SPECIES_LISTS_DIR)).filter((path) => /\.(csv|tsv)$/i.test(path))
-  return { manifest, texts, ...(exportedAt ? { exportedAt } : {}), speciesListPaths }
+  return { manifest, texts, ...(exportedAt ? { exportedAt } : {}), ...(exportedBy ? { exportedBy } : {}), speciesListPaths }
 }
 
 /**

@@ -287,7 +287,14 @@ function Preview(props: {
     <div className='space-y-12 text-13 max-h-[60vh] overflow-y-auto pr-4'>
       <p className='text-ink-secondary'>
         From <span className='font-medium text-ink-primary'>{prepared.source.label}</span>
-        {prepared.theirs.exportedAt ? `, exported ${new Date(prepared.theirs.exportedAt).toLocaleString()}` : ''}.
+        {prepared.theirs.exportedBy || prepared.theirs.exportedAt ? ', exported' : ''}
+        {prepared.theirs.exportedBy ? (
+          <>
+            {' by '}
+            <span className='font-medium text-ink-primary'>{prepared.theirs.exportedBy}</span>
+          </>
+        ) : null}
+        {prepared.theirs.exportedAt ? ` on ${new Date(prepared.theirs.exportedAt).toLocaleString()}` : ''}.
       </p>
 
       {nothing ? <p>Nothing new: everything in this copy is already in your project.</p> : null}

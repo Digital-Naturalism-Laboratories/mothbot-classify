@@ -5,6 +5,8 @@ import { ArchiveIcon } from 'lucide-react'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
+import { saveUserSession, userSessionStore } from '~/stores/ui'
+import { KnownNames } from '~/components/known-names'
 import { mothboxNextPackageStore, originalSourceFolderStore } from '~/features/mothbox-next/active-package'
 import { leafGroupsStore } from '~/stores/entities/leaf-groups'
 import { idbGet } from '~/utils/index-db'
@@ -182,6 +184,7 @@ function PackageZipDialogBody(props: Props) {
         compress: recordsOnly,
         report: {
           datasetID: active.manifest.dataset_id,
+          ...(userSessionStore.get()?.initials?.trim() ? { exportedBy: userSessionStore.get().initials!.trim() } : {}),
           recordsOnly,
           includesNobgPatches: !recordsOnly && includeNobg,
           includesSourcePhotos: !recordsOnly && includePhotos,
@@ -233,6 +236,8 @@ function PackageZipDialogBody(props: Props) {
               A zip of the chosen sessions’ processed data — patches, detections, identifications (with their history)
               and records. Unzipped, it opens in Classify as a project.
             </p>
+
+            <ExportingAs disabled={running} />
 
             <div>
               <div className='flex items-center gap-10 mb-6'>
@@ -334,6 +339,64 @@ function PackageZipDialogBody(props: Props) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Who is exporting: the name this browser files identifications under (the person's own
+ * identification file in the zip, and `exportedBy` in its export-report.json). Changeable here.
+ */
+function ExportingAs(props: { disabled?: boolean }) {
+  const name = useStore(userSessionStore)?.initials?.trim() ?? ''
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+
+  function save() {
+    const next = draft.trim()
+    if (next) void saveUserSession({ initials: next })
+    setEditing(false)
+  }
+
+  return (
+    <div className='flex items-center gap-8 rounded border border-black/10 px-10 py-6'>
+      <span className='text-ink-secondary'>Exporting as</span>
+      {editing ? (
+        <form
+          className='flex flex-1 flex-wrap items-center gap-6'
+          onSubmit={(e) => {
+            e.preventDefault()
+            save()
+          }}
+        >
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder='Your name or initials'
+            aria-label='Your name'
+            className='min-w-0 flex-1 rounded border border-black/15 px-6 py-2 bg-transparent'
+          />
+          <Button size='xsm' type='submit' disabled={!draft.trim()}>Save</Button>
+          <Button size='xsm' variant='outline' type='button' onClick={() => setEditing(false)}>Cancel</Button>
+          <KnownNames current={draft} onPick={setDraft} className='basis-full pt-4' />
+        </form>
+      ) : (
+        <>
+          <span className='flex-1 font-semibold'>{name || <span className='font-normal text-amber-700'>no name set</span>}</span>
+          <button
+            type='button'
+            className='text-12 text-blue-600 hover:underline disabled:opacity-50'
+            disabled={props.disabled}
+            onClick={() => {
+              setDraft(name)
+              setEditing(true)
+            }}
+          >
+            Change
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 
