@@ -107,7 +107,8 @@ export type MergeReport = {
   newNonTargetCategories: string[]
   clusterChanges: number
   renumberedClusters: Array<{ sessionId: string; from: number; to: number; by?: string }>
-  added: { morphoLinks: number; morphoCovers: number; deviceTypes: number; powerSources: number }
+  /** `deploymentDetails`: deployments that got details from theirs (a device name, a field you hadn't set). */
+  added: { morphoLinks: number; morphoCovers: number; deviceTypes: number; powerSources: number; deploymentDetails: number }
   conflicts: MergeConflict[]
   morphospecies: { new: string[]; clashes: Array<{ name: string; mine: string; theirs: string }> }
 }
@@ -191,7 +192,7 @@ export function mergeCollaboratorRecords(params: {
     newNonTargetCategories: [],
     clusterChanges: 0,
     renumberedClusters: [],
-    added: { morphoLinks: 0, morphoCovers: 0, deviceTypes: 0, powerSources: 0 },
+    added: { morphoLinks: 0, morphoCovers: 0, deviceTypes: 0, powerSources: 0, deploymentDetails: 0 },
     conflicts: [],
     morphospecies: { new: [], clashes: [] },
   }
@@ -488,12 +489,20 @@ export function mergeCollaboratorRecords(params: {
   const mergedDeployments = myDeployments.map((row): DeploymentRecord => {
     const other = theirDeployments.get(row.deployment_id)
     if (!other || stableJson(other) === stableJson(row)) return row
-    const id = `deployment:${row.deployment_id}`
-    if (conflict({ id, kind: 'deployment', label: row.deployment_id, mine: summarizeDifference(row, other).mine, theirs: summarizeDifference(row, other).theirs })) {
-      deploymentsChanged = true
-      return other
+    const merged = mergeDeploymentRecord(row, other)
+    let result = merged.record
+    if (merged.conflicting.length) {
+      const pick = (r: DeploymentRecord) => Object.fromEntries(merged.conflicting.map((k) => [k, (r as Record<string, unknown>)[k]]))
+      const diff = summarizeDifference(pick(row), pick(other))
+      const id = `deployment:${row.deployment_id}`
+      if (conflict({ id, kind: 'deployment', label: row.deployment_id, mine: diff.mine, theirs: diff.theirs })) {
+        result = { ...result, ...pick(other) } as DeploymentRecord
+      }
     }
-    return row
+    if (stableJson(result) === stableJson(row)) return row
+    deploymentsChanged = true
+    report.added.deploymentDetails += 1
+    return result
   })
   if (deploymentsChanged) replace(deploymentsPath, serializePackageRows(mergedDeployments, style))
 
@@ -632,6 +641,50 @@ export function renumberClashingClusters(params: {
     return { ...change, clusterID: to }
   })
   return { changes, renumbered }
+}
+
+/** How much a device name's source counts: a person's choice over the photos' metadata over the folders' names. */
+const DEVICE_NAME_SOURCE_RANK: Record<string, number> = { 'session-folder': 1, 'photo-metadata': 2, person: 3 }
+
+const isBlank = (value: unknown) => value === undefined || value === null || value === ''
+
+/**
+ * One deployment's details from both sides, field by field: a field only one side has is
+ * taken; the device name goes to the better source (`device_name_from`: a person over the
+ * photos' metadata over the session folders' names; records without it count as metadata);
+ * fields both set differently are listed in `conflicting` (yours kept).
+ */
+export function mergeDeploymentRecord(
+  mine: DeploymentRecord,
+  theirs: DeploymentRecord,
+): { record: DeploymentRecord; conflicting: string[] } {
+  const record: Record<string, unknown> = { ...mine }
+  const conflicting: string[] = []
+  const a = mine as Record<string, unknown>
+  const b = theirs as Record<string, unknown>
+
+  const rank = (r: DeploymentRecord) =>
+    isBlank(r.device_name) && r.device_name_from !== 'person' ? 0 : (DEVICE_NAME_SOURCE_RANK[r.device_name_from ?? 'photo-metadata'] ?? 2)
+  if ((mine.device_name ?? '') !== (theirs.device_name ?? '') || mine.device_name_from !== theirs.device_name_from) {
+    const ra = rank(mine)
+    const rb = rank(theirs)
+    if (rb > ra) {
+      delete record.device_name
+      delete record.device_name_from
+      if (!isBlank(theirs.device_name)) record.device_name = theirs.device_name
+      if (theirs.device_name_from) record.device_name_from = theirs.device_name_from
+    } else if (rb === ra && (mine.device_name ?? '') !== (theirs.device_name ?? '')) {
+      conflicting.push('device_name')
+    }
+  }
+
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (key === 'device_name' || key === 'device_name_from' || key === 'deployment_id') continue
+    if (stableJson(a[key]) === stableJson(b[key])) continue
+    if (isBlank(a[key])) record[key] = b[key]
+    else if (!isBlank(b[key])) conflicting.push(key)
+  }
+  return { record: record as DeploymentRecord, conflicting }
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────

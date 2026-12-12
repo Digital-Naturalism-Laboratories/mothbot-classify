@@ -35,6 +35,7 @@ import { COPIED_SPECIES_LISTS_DIR, loadWorkspaceSpeciesLists } from '../load-wor
 import { ZIP_SPECIES_LISTS_DIR } from '~/features/data-flow/4.export/package-zip/plan-package-zip'
 import type { CollaboratorSource } from './collaborator-source'
 import type { ClassificationRecord } from '~/features/mothbox-next/records'
+import { flushDerivedPackageFiles } from '~/features/mothbox-next/persist/derived-package-files'
 import { IMPORT_BACKUP_MANIFEST, importBackupManifest } from './undo-collaborator-import'
 
 const RECORDS_FOLDER = '02_records'
@@ -141,6 +142,8 @@ export async function prepareCollaboratorImport(params: {
   theirs?: TheirSide
 }): Promise<PreparedImport> {
   const { root, source } = params
+  // Saves waiting to write the derived files land first, so the merge sees the files as they are.
+  await flushDerivedPackageFiles()
   const active = mothboxNextPackageStore.get()
   if (!active?.loaded) throw new Error('Open the project first.')
   const theirs = params.theirs ?? (await readTheirSide(source))

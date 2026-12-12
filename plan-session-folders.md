@@ -43,6 +43,15 @@ Examples:
 
 Decided 2026-12-03: nothing is read out of folder names except the date at the end. Classify's home tree shows the folders as they are on disk, like Process's Setup tree (`ui/session_tree.py`): the only interpretation it adds is the session-folder rule, marking which rows are deployments and which are sessions. Today Classify parses deployment folder names as `Dataset_Site_…_Device_Date` (`parseDinalabDeploymentFolderName`), so `greencabin_mataYegua_2026-06-03` becomes site `mataYegua` (actually the device) and is labelled "Deployment · 2026-06-03".
 
+**One exception (2026-12-12, Andrew):** the device name. The firmware names each session folder `<deviceName>_<YYYY-MM-DD>` and each photo `<deviceName>_<timestamp>` (Mothbox_Firmware `TakePhoto.py`). A deployment whose session folders all have that form, with photos inside starting with the same `<name>_`, gets that device name. Hand-named folders (`night_2026-08-11`) and deployments with several devices' folders get none. Classify fills it in when a project opens, writes it to `deployments.ndjson` with `device_name_from: 'session-folder'`, and shows "from the session folders' names" under the name in Devices › Deployments.
+
+Priority, highest first:
+1. A name typed or cleared in Devices (`person`). It is never replaced.
+2. The photos' metadata (`photo-metadata`, or no marker on older records).
+3. The session folders' name.
+
+Code: `mothbox-next/device-name-from-folders.ts`.
+
 What uses the guesses, and what replaces them:
 - **Deployment labels** (`deploymentRecordDisplayName`, hierarchy-display-labels.ts): the deployment folder's name, exactly, underscores kept. In flat lists (the Sessions sidebar) the organising folders come first: `frijoles_1 › Aquabugs_AB25_prizeViper_2026-11-07`.
 - **The home tree** (`routes/0.home/projects-section.tsx`; replaces the site grouping of `LegacySitesDeploymentsTree` and `ManifestHierarchyTree` for folder projects): one row per folder, nested as on disk, every row collapsible, collapsed rows remembered per project (as Process remembers them). Organising folders are plain folder rows. Deployment rows carry a "deployment" tag, and session rows (the session folders, one per session) carry their date, patch count and progress as today. Folder rows sum their sessions' counts. The same tree for every Mothbox project, however deep (today only `~` projects get `DeploymentFolderTree`).
@@ -131,7 +140,7 @@ So the rule renames **no** existing session or deployment id; its job is to keep
 - **No guessing from names, in Classify** (built 2026-12-03; "Classify changes" step 5 below):
   - Deployments are named by their folders exactly (`deploymentRecordDisplayName`). Sites come only from the field sheet's `site_name`; otherwise every deployment is in one unnamed default site. New records store no guessed site, device or start date (`buildDeploymentAndCameraDayRecords`).
   - The home tree is the folder tree for every project with deployments: folder rows (folder icon), deployment rows tagged "deployment", and session rows named by their session folder (`LeafGroupEntity.folderName`, from the detection paths). Collapsed rows are remembered per project (localStorage). A count line ("2 deployments · 5 sessions · 49,320 patches") sits under the project name. "Group deployments by device type" still shows the flat grouped list.
-  - Device: left blank until set. A deployment without a device (`device_name`) shows a "no device set" notice that opens Devices › Deployments, where the device can now be typed. Darwin Core `deviceID` and export file names no longer guess from folder names.
+  - Device: left blank until set. A deployment without a device name (`device_name`, which Mothbox it was) shows a notice that opens Devices › Deployments, where the name can be typed: "device name not set" when its device type is known (2026-12-12: the old "no device set" read as contradicting the type shown beside it), "no device set" when neither is. Darwin Core `deviceID` and export file names no longer guess from folder names.
   - Checked in Chrome on real Tucson (`DesertHouse › Cactus/Ditch`). Legacy (pre-package) ingest code still derives site keys from names internally (`deriveSiteFromDeploymentFolder`); it isn't shown.
 
 ### Order and checks

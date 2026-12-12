@@ -139,3 +139,8 @@ Small test project in Chrome:
 Still not done:
 - Hubert's project in Chrome (not on this computer).
 - Showing sent morphospecies in the Morphospecies catalogue too; today only the identify dialog shows them.
+
+### 2026-12-12
+
+- **Deployment details** now merge field by field (`mergeDeploymentRecord`). A field only they set is taken, and the device name goes to the better source (person > photo metadata > session folders). Before, any difference was a conflict that kept yours, so a device name Matt typed never came back unless you ticked it.
+- **Saving no longer crashes big projects** (see "Saving on big projects" in docs/mothbox-next-package.md). The import flushes the waiting derived files before it reads.

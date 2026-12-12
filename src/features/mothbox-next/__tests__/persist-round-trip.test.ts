@@ -16,6 +16,7 @@ import {
   fixturePackageRoot,
   walkFixtureFiles,
 } from './node-fixture-access'
+import { flushDerivedPackageFiles } from '../persist/derived-package-files'
 import { persistPackageClassifications } from '../persist/persist-human-classifications'
 import { migratePackageToCamelCase } from '../migrate-package-to-camel-case'
 import { userSessionStore } from '~/stores/ui'
@@ -176,7 +177,8 @@ describe('persist round-trip (L4)', () => {
     expect(foliumRows[1]?.classification_type).toBe('withdrawn')
     expect(foliumRows[1]?.withdraws).toBe(`bf::${foliumPatchId}`)
 
-    // The determination falls back to the machine identification.
+    // The determination falls back to the machine identification (the file is written once saving pauses).
+    await flushDerivedPackageFiles()
     const current = parseClassificationRecords(await readFile(path.join(tempRoot, '02_records/current-classifications.ndjson'), 'utf8'))
     const determination = current.find((row) => row.patch_id === foliumPatchId)
     expect(determination?.classifier_type).toBe('bot')
@@ -223,6 +225,7 @@ describe('persist round-trip (L4)', () => {
     expect(foliumRows[1]?.agreed_with).toBe(identificationIdOf(machine))
     expect(foliumRows[1]?.identifier_name).toBe('BF')
 
+    await flushDerivedPackageFiles()
     const current = parseClassificationRecords(await readFile(path.join(tempRoot, '02_records/current-classifications.ndjson'), 'utf8'))
     const determination = current.find((row) => row.patch_id === foliumPatchId)
     expect(determination?.classification_type).toBe('accept')

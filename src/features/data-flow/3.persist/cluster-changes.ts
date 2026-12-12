@@ -6,7 +6,7 @@ import { fileExistsAt, readTextFile, writeTextFile, type FileSystemDirectoryHand
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
 import { joinPackagePath } from '~/features/mothbox-next/package-paths'
 import { currentHumanIdentifierName } from '~/features/mothbox-next/human-classifier-id'
-import { activeDatasetFolderNameStore } from '~/stores/datasets-registry'
+import { scheduleDerivedPackageFiles } from '~/features/mothbox-next/persist/derived-package-files'
 import {
   PACKAGE_CLUSTER_CHANGES_RECORD,
   currentClusters,
@@ -161,10 +161,6 @@ async function saveNow(leafGroupId: string) {
   pendingCarriedOver = []
   for (const line of lines) recordedClusters.set(line.patchID, line.clusterID)
 
-  // The session cache's fingerprint covers 02_records/, so refresh it, as identifications do.
-  const folderName = activeDatasetFolderNameStore.get()
-  if (folderName) {
-    const { savePackageSessionCacheFromStores } = await import('./save-package-session-cache')
-    await savePackageSessionCacheFromStores({ folderName }).catch(() => undefined)
-  }
+  // The session cache's fingerprint covers 02_records/: refresh it once saving pauses.
+  scheduleDerivedPackageFiles({ sessionCache: true })
 }

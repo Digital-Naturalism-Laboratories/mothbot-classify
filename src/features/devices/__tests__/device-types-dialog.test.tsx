@@ -195,7 +195,7 @@ describe('Devices dialog', () => {
     render(<DeviceTypesDialog open onClose={() => {}} />)
     await user.click(screen.getByRole('button', { name: 'Deployments' }))
     const row = screen.getByText('Dep_A').closest('tr')!
-    expect(within(row).getByRole('textbox', { name: 'Device for Dep_A' })).toHaveValue('SnappySloth')
+    expect(within(row).getByRole('textbox', { name: 'Device name for Dep_A' })).toHaveValue('SnappySloth')
     await user.selectOptions(within(row).getByRole('combobox'), 'mothbox-diy')
     await user.click(screen.getByRole('button', { name: /Save devices for 1 deployment/ }))
     expect(saved.assignments).toEqual({ Dep_A: 'mothbox-diy' })
@@ -205,7 +205,7 @@ describe('Devices dialog', () => {
   it('sets which device a deployment was, which wins over the photos’ metadata', async () => {
     const user = userEvent.setup()
     render(<DeviceTypesDialog open onClose={() => {}} initialTab='deployments' />)
-    const box = screen.getByRole('textbox', { name: 'Device for Dep_A' })
+    const box = screen.getByRole('textbox', { name: 'Device name for Dep_A' })
     await user.clear(box)
     await user.type(box, 'jollyTonino')
     await user.click(screen.getByRole('button', { name: /Save devices for 1 deployment/ }))

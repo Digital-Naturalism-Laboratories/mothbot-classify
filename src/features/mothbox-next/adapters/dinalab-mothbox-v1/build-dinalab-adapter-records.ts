@@ -451,7 +451,10 @@ function deploymentMetadataFromDetectionJson(parsed: Record<string, unknown>): P
     ...(definition?.powerSource ? { power_source: definition.powerSource } : {}),
   }
   const device = text('deviceID', 'device')
-  if (device) out.device_name = device
+  if (device) {
+    out.device_name = device
+    out.device_name_from = 'photo-metadata'
+  }
   const defined = Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as Partial<DeploymentRecord>
   return Object.keys(defined).length ? defined : undefined
 }

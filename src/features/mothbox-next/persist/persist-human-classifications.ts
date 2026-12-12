@@ -7,9 +7,8 @@ import { parseClassificationRecords } from '../parse-package-records'
 import type { ClassificationRecord, PatchRecord } from '../records'
 import { mothboxNextPackageStore } from '../active-package'
 import { joinRelativePaths, classifierFileName } from '../package-paths'
-import { refreshActivePackageLoadedFromWriter } from '../reload-package'
-import { savePackageSessionCacheFromStores } from '~/features/data-flow/3.persist/save-package-session-cache'
-import { activeDatasetFolderNameStore } from '~/stores/datasets-registry'
+import { withAppendedIdentifications } from './apply-appended-identifications'
+import { scheduleDerivedPackageFiles } from './derived-package-files'
 import { currentHumanClassifierId, currentHumanIdentifierName } from '../human-classifier-id'
 import {
   isWithdrawal,
@@ -69,11 +68,15 @@ export async function persistPackageClassifications(params: {
 
   const style = fileKeyStyleForVersion(active.manifest.version)
   await writer.writeText(relClassifierPath, appendNdjsonRows(existingText, appended, style))
-  await rebuildCurrentClassificationsCacheFromDisk({ writer, activePackage: active })
-  await refreshActivePackageLoadedFromWriter({ writer })
 
-  const folderName = activeDatasetFolderNameStore.get()
-  if (folderName) await savePackageSessionCacheFromStores({ folderName })
+  // Update what's loaded in memory instead of reading the whole project again, and write
+  // the derived files (determinations, session cache) once saving pauses. Doing all of that
+  // on every save cost ~700 MB per save on big projects and crashed the tab.
+  const now = mothboxNextPackageStore.get()
+  if (now?.loaded && now.manifest.dataset_id === active.manifest.dataset_id) {
+    mothboxNextPackageStore.set({ ...now, loaded: withAppendedIdentifications({ loaded: now.loaded, path: relClassifierPath, rows: appended }) })
+  }
+  scheduleDerivedPackageFiles({ writer, determinations: true })
 }
 
 /** The rows to append to one person's file so it matches the detections' current state. */

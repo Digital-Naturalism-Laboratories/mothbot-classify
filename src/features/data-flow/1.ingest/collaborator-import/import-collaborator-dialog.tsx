@@ -387,6 +387,9 @@ function OtherChanges(props: { report: MergeReport; sessionName: (id?: string) =
     report.added.morphoCovers ? count(report.added.morphoCovers, 'morphospecies cover', 'morphospecies covers') : '',
     report.added.deviceTypes ? count(report.added.deviceTypes, 'device type', 'device types') : '',
     report.added.powerSources ? count(report.added.powerSources, 'power setup', 'power setups') : '',
+    report.added.deploymentDetails
+      ? `${count(report.added.deploymentDetails, 'deployment', 'deployments')} with details from theirs (a device name, or fields you hadn’t set)`
+      : '',
   ].filter(Boolean)
   if (!lines.length && !report.renumberedClusters.length) return null
   return (

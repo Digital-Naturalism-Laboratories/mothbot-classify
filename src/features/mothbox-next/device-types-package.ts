@@ -39,7 +39,8 @@ export async function saveCustomPowerSources(setups: readonly DeviceTypePowerSou
 /**
  * Sets which device type each deployment used (`device_type_id`, plus the type's name in
  * `device_type`) and, in *deviceNames*, which device it was (`device_name`, the ontology's
- * `deviceID`: a name chosen here wins over the photos' metadata), rewriting
+ * `deviceID`: a name chosen here wins over the photos' metadata and the session folders'
+ * names, and is marked `device_name_from: 'person'`), rewriting
  * `deployments.ndjson` in the package's own field style. A null or empty name clears it.
  */
 export async function saveDeploymentDeviceTypes(
@@ -61,9 +62,11 @@ export async function saveDeploymentDeviceTypes(
     }
     if (d.deployment_id in deviceNames) {
       const name = deviceNames[d.deployment_id]?.trim()
-      const { device_name: _n, ...rest } = next
+      const { device_name: _n, device_name_from: _f, ...rest } = next
       void _n
-      next = name ? { ...rest, device_name: name } : rest
+      void _f
+      // A person's choice, even a blank one, stands: the session folders' name won't refill it.
+      next = name ? { ...rest, device_name: name, device_name_from: 'person' } : { ...rest, device_name_from: 'person' }
     }
     return next
   })

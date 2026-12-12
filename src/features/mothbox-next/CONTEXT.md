@@ -22,7 +22,8 @@
 - Identification ids, history, claim comparison: `identifications.ts`
 - Non-Target categories file: `non-target-categories-package.ts`
 - Tags files (`tags.ndjson`, `patch-tags.ndjson`): `tags-package.ts`; store, picker and badges in `../tags/`
-- Persist human edits: `persist/persist-human-classifications.ts`
+- Persist human edits: `persist/persist-human-classifications.ts` (in-memory update: `persist/apply-appended-identifications.ts`; determinations file and session cache written later: `persist/derived-package-files.ts`)
+- Device names from the firmware's `<deviceName>_<date>` session folders: `device-name-from-folders.ts`
 - Cluster changes file (`cluster-changes.ndjson`): `cluster-changes-package.ts`; load/save in `../data-flow/3.persist/cluster-changes.ts`
 - Collaborator import (merge a copy sent back): `merge-collaborator-records.ts` (pure); zip/folder reading, backup and dialog in `../data-flow/1.ingest/collaborator-import/`
 - Morphospecies list in collaborator exports (`morphospecies.ndjson`): `morphospecies-catalog-package.ts`; offered in the identify dialog via `../catalogues/morphospecies/reference-morphospecies.ts`

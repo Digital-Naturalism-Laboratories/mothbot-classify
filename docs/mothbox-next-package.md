@@ -37,6 +37,12 @@ Older Classify builds can still read these files, but they don't understand `wit
 - **Patches** carry `session_id` and `capture_window_id`, matched by capture time from the file name.
 - **Patch sources** carry `crop_box`, a box labelled with its format (`obb-corners-rel` for Mothbox boxes: four corners as fractions of the image size; `xyxy-px` for AMI crops). The pixel `crop_points` stay as before; unlabelled points are X-AnyLabeling pixel corners.
 - **Deployments** carry what the detection files say about the device, site and location: `device_name`, `device_type`, `device_type_id`, `firmware_version`, `site_name`, `latitude`, `longitude`, `height_above_ground_m`, `facing_direction`, `attractors`, `target`, `sensor`.
+- `device_name_from` says where `device_name` came from:
+  - `photo-metadata`: the photos' metadata. Records without the field count as this.
+  - `session-folder`: the firmware's `<deviceName>_<date>` session folders, confirmed by the photo names inside.
+  - `person`: typed, or cleared, in Devices. It is never replaced.
+
+  Classify fills in missing names from the session folders when a project opens.
 
 ## Field names: package format 4
 
@@ -70,7 +76,8 @@ A detection starts in Mothbot Process's cluster (`patches.ndjson` `cluster_id`).
 - identifications: their person rows not already here (by `identification_id`, or by content for older rows) are appended to the same person's file; machine rows are never taken; `current-classifications.ndjson` is rebuilt;
 - tags, cluster changes: lines not already here are appended and the latest change wins. A cluster they made by splitting is renumbered if you have one with the same number, and a later import reuses that number;
 - project tags and Non-Target categories are joined;
-- iNaturalist links, morphospecies covers, deployment details, device types, power setups: what you don't have is added; where you both differ, yours is kept unless you tick theirs in the preview.
+- deployment details, field by field: a field only one side has is taken, and the device name goes to the better source (a person, then the photos' metadata, then the session folders' names). Fields you both set differently are conflicts; yours is kept unless you tick theirs;
+- iNaturalist links, morphospecies covers, device types, power setups: what you don't have is added; where you both differ, yours is kept unless you tick theirs in the preview.
 
 Where a new identification differs from someone else's latest one, the detection is tagged **Needs attention** (a switch in the preview). Rows about detections the project doesn't have are skipped. Every file about to change is first copied to `_backups/import-<time>/` and checked. Each import appends a line to `02_records/imports.ndjson` (`importedAt`, `importedBy`, `from`, `exportedAt`, `people`, counts). Species lists in the copy that this computer doesn't have can be added to `_processed/_specieslists/` in the projects folder. Importing the same copy twice adds nothing.
 
@@ -130,3 +137,9 @@ In the app, dropping a classifier file into `03_classifications/{id}.ndjson` and
 ## Legacy ingest flag
 
 `src/config/ingest.ts` → `legacyIngestEnabled`. Set to `false` after production validation to require packages only.
+
+## Saving on big projects
+
+An identification save appends to the person's file and updates the open project's loaded records in memory. Only the occurrences it touches are re-determined (`persist/apply-appended-identifications.ts`). `current-classifications.ndjson` and the browser's session cache are written 20 s after saving pauses, when the page is hidden, and before a project is opened or an import runs (`persist/derived-package-files.ts`).
+
+Before 2026-12-12, every save re-read all the records, rebuilt the determinations and re-hashed everything. On Tucson (118k patches) that cost about 700 MB and 4 s per save, and the tab crashed after a few quick actions.

@@ -15,6 +15,11 @@ import { migrateLegacyMorphoLinksInPackage } from '~/features/mothbox-next/morph
 import { syncMorphoCoversWithPackage } from '~/features/mothbox-next/morpho-covers-package'
 import { loadTagsForOpenedPackage } from '~/features/tags/tags-store'
 import { loadReferenceMorphospecies } from '~/features/catalogues/morphospecies/reference-morphospecies'
+import { flushDerivedPackageFiles } from '~/features/mothbox-next/persist/derived-package-files'
+import { fillDeviceNamesFromSessionFolders } from '~/features/mothbox-next/device-name-from-folders'
+import { fileKeyStyleForVersion, serializePackageRows } from '~/features/mothbox-next/file-keys'
+import { joinPackagePath } from '~/features/mothbox-next/package-paths'
+import { writeTextFile } from '~/utils/fs-directory-handle'
 import { selectSentSpeciesListIfNoneChosen } from './collaborator-import/select-sent-species-list'
 import { patchesStore } from '~/stores/entities/5.patches'
 import { migratePackageSourceToArchiveIfNeeded } from '~/features/mothbox-next/migrate-package-source-to-archive'
@@ -75,6 +80,8 @@ export async function openMothboxNextPackageFromHandle(
   })
 
   try {
+    // The previous project's pending derived files are written before its stores go.
+    await flushDerivedPackageFiles()
     await persistPickedDirectory(handle)
     resetAllEntityStores()
 
@@ -138,6 +145,7 @@ export async function openMothboxNextPackageFromHandle(
       await syncMorphoCoversForOpenedPackage(handle)
       await loadTagsForOpenedPackage(handle)
       await loadReferenceMorphospecies(handle)
+      await fillDeviceNamesForOpenedPackage(handle)
       selectSentSpeciesListForOpenedPackage(handle)
       const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
       if (morphoLinks.importedCount > 0) {
@@ -187,6 +195,7 @@ export async function openMothboxNextPackageFromHandle(
     await syncMorphoCoversForOpenedPackage(handle)
     await loadTagsForOpenedPackage(handle)
     await loadReferenceMorphospecies(handle)
+    await fillDeviceNamesForOpenedPackage(handle)
     selectSentSpeciesListForOpenedPackage(handle)
     const morphoLinks = await migrateLegacyMorphoLinksInPackage({ packageHandle: handle })
     if (morphoLinks.importedCount > 0) {
@@ -213,6 +222,31 @@ export async function openMothboxNextPackageFromHandle(
     pickerErrorStore.set(message)
     toast.error('Could not open project', { id: OPEN_PACKAGE_TOAST_ID, description: message, ...ERROR_TOAST_OPTIONS })
     return { ok: false, message }
+  }
+}
+
+/**
+ * Deployments without a device name get the one their session folders give (the firmware's
+ * `<deviceName>_<date>`; device-name-from-folders.ts), written into the records so exports and
+ * collaborators see it. Without write access it is only shown. Never fails the open.
+ */
+async function fillDeviceNamesForOpenedPackage(handle: FileSystemDirectoryHandleLike) {
+  const active = mothboxNextPackageStore.get()
+  const loaded = active?.loaded
+  if (!active || !loaded) return
+  const { deployments, filled } = fillDeviceNamesFromSessionFolders({
+    deployments: loaded.deployments,
+    patches: loaded.patches,
+    patchSources: loaded.patchSources,
+  })
+  if (!filled) return
+  mothboxNextPackageStore.set({ ...active, loaded: { ...loaded, deployments } })
+  try {
+    const path = joinPackagePath(active.packageRoot, active.manifest.records.deployments ?? '02_records/deployments.ndjson')
+    await writeTextFile(handle, path, serializePackageRows(deployments, fileKeyStyleForVersion(active.manifest.version)))
+    console.log('✅ openPackage: device names from session folders', { filled })
+  } catch (err) {
+    console.warn('🚨 openPackage: could not save device names from session folders (shown only)', err)
   }
 }
 
