@@ -1,3 +1,4 @@
+import { clearNeedsAttention } from '~/features/tags/tags-store'
 import { atom, computed } from 'nanostores'
 import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import type { TaxonRecord } from '~/models/taxonomy/types'
@@ -145,10 +146,13 @@ export function labelDetections(params: { detectionIds: string[]; label?: string
 
   detectionsStore.set(updated)
   updateLeafGroupSummariesAndScheduleSave({ detectionIds, detections: updated })
+  identifiedByAPerson(detectionIds.filter((id) => updated[id] !== current[id]))
 }
 
 /**
- * Accepts detections by setting detectedBy to 'user' without changing taxonomy.
+ * Agree (A) with what the selected detections show, without changing taxonomy: a machine
+ * identification is accepted; another person's is agreed with (the same claim, recording
+ * `agreedWith`); one that is already yours is left as it is.
  */
 export function acceptDetections(params: { detectionIds: string[] }) {
   const { detectionIds } = params
@@ -159,19 +163,40 @@ export function acceptDetections(params: { detectionIds: string[] }) {
   const updated: Record<string, DetectionEntity> = { ...current }
   const humanClassifierId = currentHumanClassifierId()
 
+  const changed: string[] = []
   for (const id of detectionIds) {
     const existing = current?.[id]
     if (!existing) continue
+
+    if (existing.detectedBy === 'user') {
+      // Already yours (or from before ids were kept): nothing new to agree with.
+      if (!existing.humanClassifierId || existing.humanClassifierId === humanClassifierId) continue
+      // Another person's identification: agree with it, the same claim, as choosing it
+      // from the detection's history does.
+      updated[id] = {
+        ...existing,
+        agreedWith: existing.identificationId ?? existing.agreedWith,
+        identificationId: undefined,
+        identifiedAt: Date.now(),
+        humanClassifierId,
+      }
+      changed.push(id)
+      continue
+    }
 
     const context = getSpeciesListContextForDetection({ detection: existing })
     updated[id] = withHumanClassifier({
       detection: acceptDetection({ existing, ...context }),
       humanClassifierId,
     })
+    changed.push(id)
   }
 
+  // Agreeing means they were checked, even where nothing new is recorded (your own ID).
+  identifiedByAPerson(detectionIds.filter((id) => !!current[id]))
+  if (!changed.length) return
   detectionsStore.set(updated)
-  updateLeafGroupSummariesAndScheduleSave({ detectionIds, detections: updated })
+  updateLeafGroupSummariesAndScheduleSave({ detectionIds: changed, detections: updated })
 }
 
 /**
@@ -350,6 +375,7 @@ export function agreeWithIdentification(params: { detectionId: string; identific
   const updated = { ...current, [detectionId]: next }
   detectionsStore.set(updated)
   updateLeafGroupSummariesAndScheduleSave({ detectionIds: [detectionId], detections: updated })
+  identifiedByAPerson([detectionId])
 }
 
 function clearHumanIdentificationFlags(params: { existing: DetectionEntity }): DetectionEntity {
@@ -393,6 +419,15 @@ function collectTouchedLeafGroupIds(params: { detectionIds: string[]; detections
     if (detection?.leafGroupId) touchedLeafGroupIds.add(detection.leafGroupId)
   }
   return touchedLeafGroupIds
+}
+
+/**
+ * A person identified these detections (a new ID, Non-Target, an Agree, a choice from the
+ * history): they've been checked, so "Needs attention" comes off (decided 2026-12-18). Reset
+ * isn't identifying, so it leaves the tag.
+ */
+function identifiedByAPerson(detectionIds: string[]) {
+  if (detectionIds.length) void clearNeedsAttention(detectionIds)
 }
 
 function updateLeafGroupSummariesAndScheduleSave(params: { detectionIds: string[]; detections: Record<string, DetectionEntity> }) {
@@ -565,6 +600,7 @@ function applyTaxonToDetectionIds(params: { detectionIds: string[]; taxon: Taxon
 
   detectionsStore.set(updated)
   updateLeafGroupSummariesAndScheduleSave({ detectionIds, detections: updated })
+  identifiedByAPerson(detectionIds.filter((id) => !!current[id]))
 
   return { updatedCount }
 }

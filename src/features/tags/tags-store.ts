@@ -26,6 +26,9 @@ import { fileExistsAt, readTextFile, writeTextFile, type FileSystemDirectoryHand
 /** Offered in every project, in this order (the picker's 1, 2, 3). */
 export const BUILT_IN_TAGS = ['Multiple creatures', 'Starred', 'Needs attention'] as const
 
+/** The built-in tag for "a person should check this" (also put on import disagreements). */
+export const NEEDS_ATTENTION_TAG = 'Needs attention'
+
 /** The open project's own tags (`02_records/tags.ndjson`). */
 export const customTagsStore = atom<string[]>([])
 
@@ -108,6 +111,23 @@ export async function setTagOnPatches(params: { patchIds: readonly string[]; tag
   patchTagsStore.set(next)
   await appendToPackage(PACKAGE_PATCH_TAGS_RECORD, serializeNdjsonLines(changes))
   return changes.length
+}
+
+/**
+ * A person checked these detections (identified them, agreed, or pressed Mark checked), so
+ * "Needs attention" comes off. Does nothing (and says nothing) when none of them has it or no
+ * project is open; otherwise a toast says how many were cleared. Returns that number.
+ */
+export async function clearNeedsAttention(patchIds: readonly string[]): Promise<number> {
+  if (!patchIds.length || !isMothboxNextPackageOpen()) return 0
+  const tagged = patchTagsStore.get()
+  const flagged = patchIds.filter((id) => patchHasTag(tagged[id], NEEDS_ATTENTION_TAG))
+  if (!flagged.length) return 0
+  const cleared = await setTagOnPatches({ patchIds: flagged, tag: NEEDS_ATTENTION_TAG, on: false })
+  if (cleared) {
+    toast.success(`Checked: “${NEEDS_ATTENTION_TAG}” removed from ${cleared.toLocaleString()} detection${cleared === 1 ? '' : 's'}`)
+  }
+  return cleared
 }
 
 /** Adds a tag of the project's own; returns its name as offered (an existing spelling wins). */

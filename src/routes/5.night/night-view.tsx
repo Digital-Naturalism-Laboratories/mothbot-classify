@@ -46,7 +46,7 @@ import {
 import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import { buildNightParts, formatNightPartTimeRange } from '~/features/night-parts/night-parts'
 import { toast } from 'sonner'
-import { patchTagsStore } from '~/features/tags/tags-store'
+import { NEEDS_ATTENTION_TAG, clearNeedsAttention, patchHasTag, patchTagsStore } from '~/features/tags/tags-store'
 import { TagDialog } from '~/features/tags/tag-dialog'
 import { matchesTagFilter } from '~/features/left-panel/tag-filter'
 
@@ -471,10 +471,25 @@ export function NightView(props: { leafGroupId: string }) {
     ensureSpeciesListSelection({ projectId: night?.datasetId, onReady: () => setIdentifyOpen(true) })
   }
 
+  // Selected detections tagged "Needs attention" (the Mark checked button shows when there are any).
+  const selectedNeedingAttention = useMemo(
+    () => selectedDetectionIds.filter((id) => patchHasTag(patchTags[id], NEEDS_ATTENTION_TAG)).length,
+    [selectedDetectionIds, patchTags],
+  )
+
   function onAccept() {
     if (selectedDetectionIds.length === 0) return
-    acceptDetections({ detectionIds: selectedDetectionIds })
+    const ids = selectedDetectionIds
+    // Agreeing also takes "Needs attention" off (as any identification by a person does).
+    acceptDetections({ detectionIds: ids })
     clearPatchSelection()
+  }
+
+  function onMarkChecked() {
+    if (selectedDetectionIds.length === 0) return
+    const ids = selectedDetectionIds
+    clearPatchSelection()
+    void clearNeedsAttention(ids)
   }
 
   function onMarkError() {
@@ -724,6 +739,8 @@ export function NightView(props: { leafGroupId: string }) {
           onAccept={onAccept}
           onMarkError={onMarkError}
           onTag={() => setTagDialogOpen(true)}
+          needsAttentionCount={selectedNeedingAttention}
+          onMarkChecked={onMarkChecked}
           onUnselect={onUnselect}
           onSelectAll={onSelectAll}
           onResetToAuto={onResetToAuto}
