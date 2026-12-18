@@ -120,15 +120,82 @@ describe('merging a collaborator’s copy', () => {
     expect(plan.writes.map((w) => w.path)).not.toContain(PACKAGE_PATCH_TAGS_RECORD)
   })
 
-  it('can leave disagreements untagged', async () => {
-    const { mine } = await fixture()
-    const plan = mergeCollaboratorRecords({
-      mine,
-      theirs: theirCopy(mine, { '03_classifications/matt.ndjson': line(mattRow(HOPE0)) }),
-      flagDisagreements: false,
+  describe('settling disagreements', () => {
+    const BF_HOPE0 = `bf::${HOPE0}`
+    const shownFor = (plan: ReturnType<typeof mergeCollaboratorRecords>, patchId: string) =>
+      parseClassificationRecords(plan.writes.find((w) => w.path === '02_records/current-classifications.ndjson')!.text).find(
+        (r) => r.patch_id === patchId,
+      )
+    const agreesIn = (plan: ReturnType<typeof mergeCollaboratorRecords>) =>
+      parseClassificationRecords(plan.writes.find((w) => w.path === '03_classifications/aq.ndjson')?.text ?? '')
+
+    it('keep mine: theirs goes into the history; an Agree by the importer keeps the one here shown', async () => {
+      const { mine } = await fixture()
+      const theirs = theirCopy(mine, { '03_classifications/matt.ndjson': line(mattRow(HOPE0)) })
+      const plan = mergeCollaboratorRecords({
+        mine,
+        theirs,
+        disagreements: 'keep-mine',
+        importerName: 'AQ',
+        importerClassifierId: 'aq',
+        now: new Date('2027-01-01'),
+      })
+      expect(plan.report.disagreements).toHaveLength(1)
+      expect(plan.report.disagreementsSettledByAgree).toBe(1)
+      expect(plan.writes.map((w) => w.path)).toContain('03_classifications/matt.ndjson')
+      expect(plan.writes.map((w) => w.path)).not.toContain(PACKAGE_PATCH_TAGS_RECORD)
+      const [agree] = agreesIn(plan)
+      expect(agree).toMatchObject({ classifier_id: 'aq', identifier_name: 'AQ', agreed_with: BF_HOPE0, label: 'Eulepidotis folium' })
+      expect(agree!.classified_at).toBeGreaterThan(1_800_000_000_000)
+      expect(shownFor(plan, HOPE0)).toMatchObject({ classifier_id: 'aq', label: 'Eulepidotis folium' })
+
+      // Importing the same copy again adds nothing.
+      const after = { ...mine, texts: applied(mine, plan.writes) }
+      expect(mergeCollaboratorRecords({ mine: after, theirs, disagreements: 'keep-mine', importerClassifierId: 'aq' }).writes).toEqual([])
     })
-    expect(plan.report.disagreements).toHaveLength(1)
-    expect(plan.writes.map((w) => w.path)).not.toContain(PACKAGE_PATCH_TAGS_RECORD)
+
+    it('keep mine adds nothing where the one here is already newer', async () => {
+      const { mine } = await fixture()
+      const older = mattRow(HOPE0, { classified_at: 1_700_000_000_000 })
+      const plan = mergeCollaboratorRecords({
+        mine,
+        theirs: theirCopy(mine, { '03_classifications/matt.ndjson': line(older) }),
+        disagreements: 'keep-mine',
+        importerClassifierId: 'aq',
+      })
+      expect(plan.report.disagreements).toHaveLength(1)
+      expect(plan.report.disagreementsSettledByAgree).toBe(0)
+      expect(agreesIn(plan)).toEqual([])
+      expect(shownFor(plan, HOPE0)?.classifier_id).toBe('bf')
+    })
+
+    it('take theirs: an Agree by the importer shows theirs where the one here is newer', async () => {
+      const { mine } = await fixture()
+      const older = mattRow(HOPE0, { classified_at: 1_700_000_000_000 })
+      const plan = mergeCollaboratorRecords({
+        mine,
+        theirs: theirCopy(mine, { '03_classifications/matt.ndjson': line(older) }),
+        disagreements: 'take-theirs',
+        importerName: 'AQ',
+        importerClassifierId: 'aq',
+      })
+      expect(plan.report.disagreementsSettledByAgree).toBe(1)
+      expect(agreesIn(plan)[0]).toMatchObject({ agreed_with: older.identification_id, label: 'Noctuidae' })
+      expect(shownFor(plan, HOPE0)).toMatchObject({ classifier_id: 'aq', label: 'Noctuidae' })
+      expect(plan.writes.map((w) => w.path)).not.toContain(PACKAGE_PATCH_TAGS_RECORD)
+    })
+
+    it('take theirs adds nothing where theirs is already newer', async () => {
+      const { mine } = await fixture()
+      const plan = mergeCollaboratorRecords({
+        mine,
+        theirs: theirCopy(mine, { '03_classifications/matt.ndjson': line(mattRow(HOPE0)) }),
+        disagreements: 'take-theirs',
+        importerClassifierId: 'aq',
+      })
+      expect(plan.report.disagreementsSettledByAgree).toBe(0)
+      expect(shownFor(plan, HOPE0)?.classifier_id).toBe('matt')
+    })
   })
 
   it('reports new morphospecies, and the same name used for different moths', async () => {

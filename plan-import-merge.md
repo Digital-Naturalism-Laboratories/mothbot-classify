@@ -144,3 +144,11 @@ Still not done:
 
 - **Deployment details** now merge field by field (`mergeDeploymentRecord`). A field only they set is taken, and the device name goes to the better source (person > photo metadata > session folders). Before, any difference was a conflict that kept yours, so a device name Matt typed never came back unless you ticked it.
 - **Saving no longer crashes big projects** (see "Saving on big projects" in docs/mothbox-next-package.md). The import flushes the waiting derived files before it reads.
+
+### 2026-12-18: choosing what happens to disagreements
+
+Requested: instead of only tagging disagreements, offer "reject (mine override the import)" and "accept (mine are overwritten)". Built as three choices in the preview: tag (default), keep the ones here, take theirs.
+
+Their identifications always go into the history, so nobody's work is lost and re-importing still adds nothing. The chosen side is made to show with an Agree by the importer, dated after both, only where the usual latest-wins rule would show the other one.
+
+Code: `DisagreementChoice` and `agreeRow` in `mothbox-next/merge-collaborator-records.ts`. Tests: "settling disagreements" in `merge-collaborator-records.test.ts`. Checked in Chrome: "Keep" kept bf's "Eulepidotis folium" shown over Matt's newer "Noctuidae".

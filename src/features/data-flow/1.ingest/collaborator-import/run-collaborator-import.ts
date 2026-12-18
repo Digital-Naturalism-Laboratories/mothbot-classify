@@ -13,12 +13,13 @@ import { parseDatasetManifest } from '~/features/mothbox-next/dataset-manifest'
 import { joinPackagePath } from '~/features/mothbox-next/package-paths'
 import {
   mergeCollaboratorRecords,
+  type DisagreementChoice,
   recordFilesTheMergeReads,
   type MergePlan,
   type MergeSide,
   type RecordTexts,
 } from '~/features/mothbox-next/merge-collaborator-records'
-import { currentHumanIdentifierName } from '~/features/mothbox-next/human-classifier-id'
+import { currentHumanClassifierId, currentHumanIdentifierName } from '~/features/mothbox-next/human-classifier-id'
 import { speciesListsStore } from '~/features/data-flow/2.identify/species-list.store'
 import { gbifSidecarPathForCsv } from '~/models/taxonomy/species-list-source'
 import {
@@ -140,7 +141,8 @@ export async function prepareCollaboratorImport(params: {
   root: FileSystemDirectoryHandleLike
   source: CollaboratorSource
   useTheirs?: ReadonlySet<string>
-  flagDisagreements?: boolean
+  /** Where identifications disagree: tag them (default), keep the one here, or take theirs. */
+  disagreements?: DisagreementChoice
   workspace?: FileSystemDirectoryHandleLike | null
   /** Already read (when re-planning with different choices). */
   theirs?: TheirSide
@@ -156,10 +158,11 @@ export async function prepareCollaboratorImport(params: {
     mine: { ...mine, patches: active.loaded.patches },
     theirs,
     importerName: currentHumanIdentifierName(),
+    importerClassifierId: currentHumanClassifierId(),
     sourceLabel: source.label,
     theirExportedAt: theirs.exportedAt,
     useTheirs: params.useTheirs,
-    flagDisagreements: params.flagDisagreements,
+    disagreements: params.disagreements,
   })
   const speciesListsToAdd = params.workspace ? await speciesListsNotHere({ source, theirs, workspace: params.workspace }) : []
   return { source, theirs, plan, speciesListsToAdd }

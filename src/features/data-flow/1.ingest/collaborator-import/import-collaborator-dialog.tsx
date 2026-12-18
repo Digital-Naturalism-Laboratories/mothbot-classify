@@ -6,7 +6,13 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
 import { mothboxNextPackageStore } from '~/features/mothbox-next/active-package'
-import { DISAGREEMENT_TAG, type MergeConflict, type MergeReport } from '~/features/mothbox-next/merge-collaborator-records'
+import { currentHumanIdentifierName } from '~/features/mothbox-next/human-classifier-id'
+import {
+  DISAGREEMENT_TAG,
+  type DisagreementChoice,
+  type MergeConflict,
+  type MergeReport,
+} from '~/features/mothbox-next/merge-collaborator-records'
 import { leafGroupsStore } from '~/stores/entities/leaf-groups'
 import { activeDatasetFolderNameStore } from '~/stores/datasets-registry'
 import { idbGet } from '~/utils/index-db'
@@ -76,7 +82,7 @@ function ImportCollaboratorDialogBody(props: Props) {
   const active = useStore(mothboxNextPackageStore)
   const [stage, setStage] = useState<Stage>({ kind: 'pick' })
   const [useTheirs, setUseTheirs] = useState<Set<string>>(new Set())
-  const [flagDisagreements, setFlagDisagreements] = useState(true)
+  const [disagreements, setDisagreements] = useState<DisagreementChoice>('tag')
   const [addSpeciesLists, setAddSpeciesLists] = useState(true)
   const [lastImport, setLastImport] = useState<ImportBackupManifest | null>(null)
   const [undoing, setUndoing] = useState(false)
@@ -102,11 +108,11 @@ function ImportCollaboratorDialogBody(props: Props) {
     if (done) onClose()
   }
 
-  async function prepare(source: CollaboratorSource, choices: Set<string>, flag: boolean, theirs?: PreparedImport['theirs']) {
+  async function prepare(source: CollaboratorSource, choices: Set<string>, choice: DisagreementChoice, theirs?: PreparedImport['theirs']) {
     const root = await projectRoot()
     if (!root) throw new Error('Classify needs access to the project folder. Open the project again and allow access.')
     const workspace = await requireDatasetsFolderHandle({ mode: 'read', notifyOnDenied: false })
-    return prepareCollaboratorImport({ root, source, useTheirs: choices, flagDisagreements: flag, workspace, theirs })
+    return prepareCollaboratorImport({ root, source, useTheirs: choices, disagreements: choice, workspace, theirs })
   }
 
   async function start(load: () => Promise<CollaboratorSource | null>) {
@@ -114,7 +120,7 @@ function ImportCollaboratorDialogBody(props: Props) {
       const source = await load()
       if (!source) return
       setStage({ kind: 'reading', label: source.label })
-      const prepared = await prepare(source, new Set(), flagDisagreements)
+      const prepared = await prepare(source, new Set(), disagreements)
       setUseTheirs(new Set())
       setStage({ kind: 'preview', prepared })
     } catch (err) {
@@ -123,11 +129,11 @@ function ImportCollaboratorDialogBody(props: Props) {
     }
   }
 
-  async function replan(nextChoices: Set<string>, nextFlag: boolean) {
+  async function replan(nextChoices: Set<string>, nextChoice: DisagreementChoice) {
     if (stage.kind !== 'preview') return
     const { source, theirs } = stage.prepared
     try {
-      const prepared = await prepare(source, nextChoices, nextFlag, theirs)
+      const prepared = await prepare(source, nextChoices, nextChoice, theirs)
       setStage({ kind: 'preview', prepared })
     } catch (err) {
       setStage({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
@@ -139,12 +145,12 @@ function ImportCollaboratorDialogBody(props: Props) {
     if (next.has(id)) next.delete(id)
     else next.add(id)
     setUseTheirs(next)
-    void replan(next, flagDisagreements)
+    void replan(next, disagreements)
   }
 
-  function toggleFlag(on: boolean) {
-    setFlagDisagreements(on)
-    void replan(useTheirs, on)
+  function chooseDisagreements(choice: DisagreementChoice) {
+    setDisagreements(choice)
+    void replan(useTheirs, choice)
   }
 
   async function onMerge() {
@@ -157,7 +163,7 @@ function ImportCollaboratorDialogBody(props: Props) {
       const wantLists = addSpeciesLists && stage.prepared.speciesListsToAdd.length > 0
       const workspace = wantLists ? await requireDatasetsFolderHandle({ mode: 'readwrite' }) : null
       // Merged again from the files as they are now, so nothing saved since the preview is lost.
-      const prepared = await prepareCollaboratorImport({ root, source, theirs, useTheirs, flagDisagreements, workspace })
+      const prepared = await prepareCollaboratorImport({ root, source, theirs, useTheirs, disagreements, workspace })
       const applied = await applyCollaboratorImport({ root, prepared, workspace, addSpeciesLists: wantLists })
       const report = prepared.plan.report
       const folderName = activeDatasetFolderNameStore.get()
@@ -167,6 +173,9 @@ function ImportCollaboratorDialogBody(props: Props) {
         description: [
           report.newIdentifications ? count(report.newIdentifications, 'identification', 'identifications') : '',
           report.disagreementTagsAdded ? `${count(report.disagreementTagsAdded, 'disagreement', 'disagreements')} tagged` : '',
+          report.disagreementsSettledByAgree
+            ? `${count(report.disagreementsSettledByAgree, 'disagreement', 'disagreements')} settled (${report.disagreementChoice === 'keep-mine' ? 'kept yours' : 'took theirs'})`
+            : '',
           report.tagChanges ? count(report.tagChanges, 'tag change', 'tag changes') : '',
           report.clusterChanges ? count(report.clusterChanges, 'cluster change', 'cluster changes') : '',
           applied.speciesListsAdded.length ? `species lists: ${applied.speciesListsAdded.join(', ')}` : '',
@@ -231,8 +240,8 @@ function ImportCollaboratorDialogBody(props: Props) {
             prepared={stage.prepared}
             useTheirs={useTheirs}
             onToggleConflict={toggleConflict}
-            flagDisagreements={flagDisagreements}
-            onFlagDisagreements={toggleFlag}
+            disagreements={disagreements}
+            onDisagreements={chooseDisagreements}
             addSpeciesLists={addSpeciesLists}
             onAddSpeciesLists={setAddSpeciesLists}
           />
@@ -263,8 +272,8 @@ function Preview(props: {
   prepared: PreparedImport
   useTheirs: Set<string>
   onToggleConflict: (id: string) => void
-  flagDisagreements: boolean
-  onFlagDisagreements: (on: boolean) => void
+  disagreements: DisagreementChoice
+  onDisagreements: (choice: DisagreementChoice) => void
   addSpeciesLists: boolean
   onAddSpeciesLists: (on: boolean) => void
 }) {
@@ -326,10 +335,12 @@ function Preview(props: {
           {report.disagreements.length > 6 ? (
             <div className='text-11 text-ink-secondary'>and {report.disagreements.length - 6} more</div>
           ) : null}
-          <label className='flex items-center gap-12 cursor-pointer pt-4'>
-            <span className='flex-1'>Tag them “{DISAGREEMENT_TAG}” so you can find and check them</span>
-            <Switch checked={props.flagDisagreements} onCheckedChange={props.onFlagDisagreements} />
-          </label>
+          <DisagreementChoices
+            value={props.disagreements}
+            onChange={props.onDisagreements}
+            settled={report.disagreementsSettledByAgree}
+            total={report.disagreements.length}
+          />
         </Section>
       ) : null}
 
@@ -380,6 +391,61 @@ function Preview(props: {
         </p>
       ) : null}
     </div>
+  )
+}
+
+/** Which identification shows where theirs and the one here disagree. Every one stays in the history. */
+function DisagreementChoices(props: {
+  value: DisagreementChoice
+  onChange: (choice: DisagreementChoice) => void
+  settled: number
+  total: number
+}) {
+  const me = currentHumanIdentifierName() || 'you'
+  const options: Array<{ value: DisagreementChoice; title: string; detail: string }> = [
+    {
+      value: 'tag',
+      title: `Show the newer one, and tag them “${DISAGREEMENT_TAG}”`,
+      detail: 'So you can find them and decide one by one.',
+    },
+    {
+      value: 'keep-mine',
+      title: 'Keep the identifications already here (reject theirs)',
+      detail: `Theirs go into each detection’s history; where theirs is newer, an Agree by ${me} keeps the one here shown.`,
+    },
+    {
+      value: 'take-theirs',
+      title: 'Use their identifications (accept theirs)',
+      detail: `The ones here stay in the history; where the one here is newer, an Agree by ${me} shows theirs.`,
+    },
+  ]
+  return (
+    <fieldset className='space-y-4 pt-6'>
+      {options.map((option) => (
+        <label key={option.value} className='flex items-start gap-8 cursor-pointer'>
+          <input
+            type='radio'
+            name='disagreements'
+            className='mt-3 accent-blue-600'
+            checked={props.value === option.value}
+            onChange={() => props.onChange(option.value)}
+          />
+          <span className='min-w-0 flex-1'>
+            {option.title}
+            <span className='block text-11 text-ink-secondary'>{option.detail}</span>
+          </span>
+        </label>
+      ))}
+      {props.value !== 'tag' ? (
+        <div className='text-11 text-ink-secondary'>
+          {!props.settled
+            ? 'They already show the one you chose; nothing extra is added.'
+            : props.settled === props.total
+              ? `${count(props.settled, 'detection gets', 'detections get')} an Agree.`
+              : `${count(props.settled, 'detection gets', 'detections get')} an Agree; the rest already show the one you chose.`}
+        </div>
+      ) : null}
+    </fieldset>
   )
 }
 

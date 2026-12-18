@@ -26,7 +26,8 @@ import { parseClassificationRecords, parseDeploymentRecords, parseMorphoCoverRec
 import type { ClassificationRecord, DeploymentRecord, PatchRecord } from './records'
 import { buildCurrentClassificationsNdjson } from './persist/rebuild-current-classifications'
 import { determineFromRows } from './resolve-classifications'
-import { identificationIdOf, isWithdrawal, occurrenceIdByPatchFromRecords, occurrenceKeyOf } from './identifications'
+import { identificationIdOf, isWithdrawal, newIdentificationId, occurrenceIdByPatchFromRecords, occurrenceKeyOf } from './identifications'
+import { classifierFileName } from './package-paths'
 import {
   PACKAGE_PATCH_TAGS_RECORD,
   PACKAGE_TAGS_RECORD,
@@ -56,6 +57,15 @@ export const PACKAGE_IMPORTS_RECORD = '02_records/imports.ndjson'
 
 /** The built-in tag put on detections where the collaborator's identification differs from yours. */
 export const DISAGREEMENT_TAG = 'Needs attention'
+
+/**
+ * What to do where a collaborator's identification differs from the one already here. Every
+ * incoming identification goes into the history either way; this decides which one shows:
+ * - `tag`: the newer one (the usual rule), and the detection is tagged "Needs attention";
+ * - `keep-mine`: the one already here (an Agree with it, by whoever imports, if theirs is newer);
+ * - `take-theirs`: theirs (an Agree with it, by whoever imports, if the one here is newer).
+ */
+export type DisagreementChoice = 'tag' | 'keep-mine' | 'take-theirs'
 
 /** Package-relative path → file text. A file that doesn't exist is absent. */
 export type RecordTexts = Record<string, string>
@@ -104,6 +114,9 @@ export type MergeReport = {
   tagChanges: number
   newTags: string[]
   disagreementTagsAdded: number
+  /** How the disagreements were settled, and how many needed an Agree to show the chosen one. */
+  disagreementChoice: DisagreementChoice
+  disagreementsSettledByAgree: number
   newNonTargetCategories: string[]
   clusterChanges: number
   renumberedClusters: Array<{ sessionId: string; from: number; to: number; by?: string }>
@@ -146,16 +159,18 @@ export function mergeCollaboratorRecords(params: {
     classificationFiles?: ReadonlyArray<{ path: string; rows: ClassificationRecord[] }>
   }
   theirs: MergeSide
-  /** Whoever is importing (tags added for disagreements carry their name). */
+  /** Whoever is importing (tags and Agrees added for disagreements carry their name). */
   importerName?: string
+  /** Their classifier id (names their identification file); `user` when they have no name. */
+  importerClassifierId?: string
   /** What was picked, for the import log. */
   sourceLabel?: string
   /** `exportedAt` from the copy's export-report.json, for the import log. */
   theirExportedAt?: string
   now?: Date
   useTheirs?: ReadonlySet<string>
-  /** Tag detections where identifications disagree (default on). */
-  flagDisagreements?: boolean
+  /** Where identifications disagree: tag them (default), keep the one here, or take theirs. */
+  disagreements?: DisagreementChoice
 }): MergePlan {
   const { mine, theirs } = params
   const now = params.now ?? new Date()
@@ -189,6 +204,8 @@ export function mergeCollaboratorRecords(params: {
     tagChanges: 0,
     newTags: [],
     disagreementTagsAdded: 0,
+    disagreementChoice: params.disagreements ?? 'tag',
+    disagreementsSettledByAgree: 0,
     newNonTargetCategories: [],
     clusterChanges: 0,
     renumberedClusters: [],
@@ -231,23 +248,6 @@ export function mergeCollaboratorRecords(params: {
 
   const appended = [...appendedByPath.values()].flat()
   report.newIdentifications = appended.length
-  if (appended.length) {
-    const mergedFiles = myFiles.map((file) => ({ path: file.path, rows: [...file.rows] }))
-    for (const [path, rows] of appendedByPath) {
-      append(path, serializePackageRows(rows, style))
-      const file = mergedFiles.find((f) => f.path === path)
-      if (file) for (const row of rows) file.rows.push(row)
-      else mergedFiles.push({ path, rows: [...rows] })
-    }
-    const currentPath = mine.manifest.records.current_classifications
-    if (currentPath) {
-      writes.set(currentPath, {
-        path: currentPath,
-        text: buildCurrentClassificationsNdjson({ classificationFiles: mergedFiles, occurrenceIdByPatch, style }),
-        kind: 'derived',
-      })
-    }
-  }
 
   // Who, and how much.
   const byPerson = new Map<string, ClassificationRecord[]>()
@@ -303,6 +303,8 @@ export function mergeCollaboratorRecords(params: {
     }
     return patchesByOccurrence.get(key) ?? []
   }
+  const choice = params.disagreements ?? 'tag'
+  const agrees: ClassificationRecord[] = []
   for (const [key, rows] of appendedByOccurrence) {
     const theirLatest = determineFromRows(rows.map((row) => ({ ...row, sourceFile: '' })))
     if (!theirLatest || isWithdrawal(theirLatest)) continue
@@ -311,6 +313,26 @@ export function mergeCollaboratorRecords(params: {
     if (!myLatest || myLatest.classifier_type === 'bot') continue
     if (theirLatest.agreed_with && theirLatest.agreed_with === identificationIdOf(myLatest)) continue
     if (sameWhat(theirLatest, myLatest)) continue
+    if (choice !== 'tag') {
+      // Which would show by the usual rule (the latest person's), with both sides' rows.
+      const all = [...(myRowsByOccurrence.get(key) ?? []), ...rows]
+      const shown = determineFromRows(all.map((row) => ({ ...row, sourceFile: '' })))
+      const wanted = choice === 'keep-mine' ? myLatest : theirLatest
+      if (!shown || identificationIdOf(shown) !== identificationIdOf(wanted)) {
+        let latest = now.getTime()
+        for (const row of all) if (typeof row.classified_at === 'number' && row.classified_at >= latest) latest = row.classified_at + 1
+        agrees.push(
+          agreeRow({
+            with: wanted,
+            occurrenceKey: key,
+            classifierId: params.importerClassifierId || 'user',
+            identifierName: params.importerName,
+            at: latest,
+          }),
+        )
+        report.disagreementsSettledByAgree += 1
+      }
+    }
     const patchIds = patchesOfOccurrence(key)
     report.disagreements.push({
       patchIds: patchIds.length ? patchIds : [theirLatest.patch_id],
@@ -322,6 +344,32 @@ export function mergeCollaboratorRecords(params: {
         ? { theirsBy: theirLatest.identifier_name || theirLatest.classifier_id }
         : {}),
     })
+  }
+
+  // Write the identification files: their rows, then any Agrees settling disagreements
+  // (in the importer's own file), and the determinations rebuilt from all of it.
+  if (agrees.length) {
+    const path = `${myFolder}/${classifierFileName(params.importerClassifierId || 'user')}`
+    const list = appendedByPath.get(path) ?? []
+    for (const row of agrees) list.push(row)
+    appendedByPath.set(path, list)
+  }
+  if (appended.length || agrees.length) {
+    const mergedFiles = myFiles.map((file) => ({ path: file.path, rows: [...file.rows] }))
+    for (const [path, rows] of appendedByPath) {
+      append(path, serializePackageRows(rows, style))
+      const file = mergedFiles.find((f) => f.path === path)
+      if (file) for (const row of rows) file.rows.push(row)
+      else mergedFiles.push({ path, rows: [...rows] })
+    }
+    const currentPath = mine.manifest.records.current_classifications
+    if (currentPath) {
+      writes.set(currentPath, {
+        path: currentPath,
+        text: buildCurrentClassificationsNdjson({ classificationFiles: mergedFiles, occurrenceIdByPatch, style }),
+        kind: 'derived',
+      })
+    }
   }
 
   // Morphospecies names: new ones, and names both use for different higher taxa.
@@ -355,7 +403,7 @@ export function mergeCollaboratorRecords(params: {
     newTagChanges.push(change)
   }
   report.tagChanges = newTagChanges.length
-  if (params.flagDisagreements !== false && report.disagreements.length) {
+  if (choice === 'tag' && report.disagreements.length) {
     const tagsNow = currentPatchTags([...myTagChanges, ...newTagChanges])
     for (const disagreement of report.disagreements) {
       for (const patchID of disagreement.patchIds) {
@@ -568,6 +616,8 @@ export function mergeCollaboratorRecords(params: {
       people: report.people.map((p) => p.name || p.classifierId),
       newIdentifications: report.newIdentifications,
       disagreements: report.disagreements.length,
+      disagreementChoice: choice,
+      disagreementsSettledByAgree: report.disagreementsSettledByAgree,
       tagChanges: report.tagChanges,
       clusterChanges: report.clusterChanges,
       conflictsTakenFromThem: report.conflicts.filter((c) => useTheirs.has(c.id)).length,
@@ -728,6 +778,36 @@ function hasRow(row: ClassificationRecord, ids: Set<string>, content: Set<string
 
 function tagChangeKey(change: PatchTagChange) {
   return [change.patchID, tagKey(change.tag), change.action, change.changedAt ?? '', change.changedBy ?? ''].join('\u0000')
+}
+
+/**
+ * An Agree with `with`, by whoever imports, dated `at`: the same claim (as choosing it from a
+ * detection's history makes), so it is the one shown. Never changes anyone's own rows.
+ */
+function agreeRow(params: {
+  with: ClassificationRecord
+  occurrenceKey: string
+  classifierId: string
+  identifierName?: string
+  at: number
+}): ClassificationRecord {
+  const chosen = params.with
+  return {
+    patch_id: chosen.patch_id,
+    occurrence_id: params.occurrenceKey,
+    classifier_id: params.classifierId,
+    classifier_type: 'human',
+    classification_type: chosen.classification_type,
+    ...(chosen.label !== undefined ? { label: chosen.label } : {}),
+    ...(chosen.taxon !== undefined ? { taxon: chosen.taxon } : {}),
+    ...(chosen.morphospecies !== undefined ? { morphospecies: chosen.morphospecies } : {}),
+    ...(chosen.is_error !== undefined ? { is_error: chosen.is_error } : {}),
+    ...(chosen.species_list ? { species_list: chosen.species_list } : {}),
+    classified_at: params.at,
+    identification_id: newIdentificationId(),
+    ...(params.identifierName ? { identifier_name: params.identifierName } : {}),
+    agreed_with: identificationIdOf(chosen),
+  }
 }
 
 /** What an identification says (not who, when, from which list, or what it agreed with). */

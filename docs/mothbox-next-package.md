@@ -79,7 +79,12 @@ A detection starts in Mothbot Process's cluster (`patches.ndjson` `cluster_id`).
 - deployment details, field by field: a field only one side has is taken, and the device name goes to the better source (a person, then the photos' metadata, then the session folders' names). Fields you both set differently are conflicts; yours is kept unless you tick theirs;
 - iNaturalist links, morphospecies covers, device types, power setups: what you don't have is added; where you both differ, yours is kept unless you tick theirs in the preview.
 
-Where a new identification differs from someone else's latest one, the detection is tagged **Needs attention** (a switch in the preview). Rows about detections the project doesn't have are skipped. Every file about to change is first copied to `_backups/import-<time>/` and checked. Each import appends a line to `02_records/imports.ndjson` (`importedAt`, `importedBy`, `from`, `exportedAt`, `people`, counts). Species lists in the copy that this computer doesn't have can be added to `_processed/_specieslists/` in the projects folder. Importing the same copy twice adds nothing.
+Where a new identification differs from someone else's latest one, the preview offers three choices. Every incoming identification goes into the history whichever is chosen; only which one shows changes:
+- **Show the newer one, and tag them Needs attention** (the default).
+- **Keep the identifications already here.** Where theirs is newer, an Agree (`agreed_with`) with the one here is added by whoever imports, dated after both, so it shows.
+- **Use their identifications.** Where the one here is newer, an Agree with theirs is added the same way.
+
+The Agrees go in the importer's own file, the same as choosing an identification from a detection's history. Undo takes them back out, and the import log records the choice (`disagreementChoice`). Rows about detections the project doesn't have are skipped. Every file about to change is first copied to `_backups/import-<time>/` and checked. Each import appends a line to `02_records/imports.ndjson` (`importedAt`, `importedBy`, `from`, `exportedAt`, `people`, counts). Species lists in the copy that this computer doesn't have can be added to `_processed/_specieslists/` in the projects folder. Importing the same copy twice adds nothing.
 
 **Undo.** The backup folder also holds `import.json`: for each file the import wrote, how (`append`, `replace`, `derived`), its length and a hash. Undo removes just the merged lines from appended files (later lines stay), restores replaced records only if unchanged, removes files the import created, rebuilds `current-classifications.ndjson`, and sets `undoneAt`. If any file changed in a way that can't be undone cleanly, nothing is touched.
 
