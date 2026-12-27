@@ -666,16 +666,18 @@ export function removeDetectionsFromCluster(params: { detectionIds: string[] }) 
 }
 
 /**
- * Moves detections into a brand-new cluster (max existing top-level ID + 1 within the leaf group).
+ * Moves detections into a brand-new cluster (max existing top-level ID + 1 within their night,
+ * which can be another one than the night in the address when several are shown).
  */
-export function splitDetectionsToNewCluster(params: { detectionIds: string[]; leafGroupId: string }) {
-  const { detectionIds, leafGroupId } = params
+export function splitDetectionsToNewCluster(params: { detectionIds: string[] }) {
+  const { detectionIds } = params
   if (!detectionIds.length) return
   const current = detectionsStore.get() || {}
   snapshotForUndo(detectionIds, current)
+  const leafGroupIds = new Set(detectionIds.map((id) => current[id]?.leafGroupId))
   let maxTopId = -1
   for (const det of Object.values(current)) {
-    if ((det as any)?.leafGroupId === leafGroupId && typeof det?.clusterId === 'number' && det.clusterId >= 0) {
+    if (leafGroupIds.has(det?.leafGroupId) && typeof det?.clusterId === 'number' && det.clusterId >= 0) {
       const topId = Math.trunc(det.clusterId)
       if (topId > maxTopId) maxTopId = topId
     }
@@ -686,7 +688,7 @@ export function splitDetectionsToNewCluster(params: { detectionIds: string[]; le
     if (updated[id]) updated[id] = { ...updated[id], clusterId: newClusterId }
   }
   detectionsStore.set(updated)
-  triggerClusterOverridesSave(leafGroupId)
+  triggerClusterOverridesSaveForTouched(detectionIds, updated)
 }
 
 function snapshotForUndo(detectionIds: string[], current: Record<string, DetectionEntity>) {

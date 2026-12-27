@@ -7,9 +7,9 @@ export function isSpeciesListIndexedPath(path: string) {
   const pathLower = path.replaceAll('\\', '/').toLowerCase()
   const isCsv = pathLower.endsWith('.csv') || pathLower.endsWith('.tsv')
   if (!isCsv) return false
-  // Darwin Core / summary CSVs this app writes into `exports/` are outputs, not
+  // Darwin Core / summary CSVs this app writes into `04_exports/` (`exports/` before) are outputs, not
   // species lists — excluding them keeps the picker to real reference lists.
-  if (pathLower.includes('/exports/') || pathLower.startsWith('exports/')) return false
+  if (/(^|\/)(04_)?exports\//.test(pathLower)) return false
   return true
 }
 

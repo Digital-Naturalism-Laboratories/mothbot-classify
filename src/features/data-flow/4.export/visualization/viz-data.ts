@@ -4,6 +4,7 @@ import { patchesStore } from '~/stores/entities/5.patches'
 import { selectedPatchIdsStore } from '~/stores/ui'
 import { RANK_HIERARCHY } from '~/models/taxonomy/types'
 import { resolveCaptureTimestamp } from '~/models/detection-time'
+import { clusterKeyOf } from '~/models/cluster-membership'
 import { itemsOfOneRun } from '~/features/mothbox-next/detector-runs'
 import type { VizConfig, VizTaxaRank } from './viz-types'
 
@@ -113,13 +114,13 @@ export function buildVizDetections(config: VizConfig): VizDetectionSet {
   }
 }
 
-/** One detection per integer cluster (highest score); noise kept as singletons. */
-function pickRepresentatives(dets: DetectionEntity[]): DetectionEntity[] {
-  const best = new Map<number, DetectionEntity>()
+/** One detection per cluster of each night (highest score); noise kept as singletons. */
+export function pickRepresentatives(dets: DetectionEntity[]): DetectionEntity[] {
+  const best = new Map<string, DetectionEntity>()
   const singles: DetectionEntity[] = []
   for (const d of dets) {
-    if (isNoise(d)) { singles.push(d); continue }
-    const c = Math.trunc(d.clusterId!)
+    const c = clusterKeyOf(d)
+    if (c === undefined) { singles.push(d); continue }
     const cur = best.get(c)
     if (!cur || (d.score ?? 0) > (cur.score ?? 0)) best.set(c, d)
   }

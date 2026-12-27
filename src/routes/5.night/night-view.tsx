@@ -608,8 +608,8 @@ export function NightView(props: { leafGroupId: string }) {
   }
 
   function onSplitSelectedCluster() {
-    if (!selectedDetectionIds.length || !leafGroupId) return
-    splitDetectionsToNewCluster({ detectionIds: selectedDetectionIds, leafGroupId })
+    if (!selectedDetectionIds.length) return
+    splitDetectionsToNewCluster({ detectionIds: selectedDetectionIds })
     clearPatchSelection()
   }
 
