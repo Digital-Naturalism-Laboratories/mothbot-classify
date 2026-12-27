@@ -25,6 +25,7 @@ vi.mock('~/stores/species/project-species-list', () => ({
 }))
 
 import { detectionsStore, acceptDetections } from '../detections'
+import { userSessionStore } from '~/stores/ui'
 import type { DetectionEntity } from '../detections'
 
 describe('acceptDetections', () => {
@@ -86,5 +87,45 @@ describe('acceptDetections', () => {
     expect(result.detectedBy).toBe('user')
     expect(result.classificationType).toBe('accept')
     expect(result.label).toBe('Unknown')
+  })
+
+  describe('on identifications people made', () => {
+    const personIdentified = (humanClassifierId?: string): DetectionEntity => ({
+      id: 'patch3.jpg',
+      patchId: 'patch3.jpg',
+      photoId: 'photo3.jpg',
+      leafGroupId: 'project/site/deployment/night1',
+      detectedBy: 'user',
+      classificationType: 'taxon',
+      label: 'Hemiptera',
+      taxon: { scientificName: 'Hemiptera', order: 'Hemiptera', taxonRank: 'order' },
+      identifiedAt: 1000,
+      humanClassifierId,
+      identificationId: 'hs-row-1',
+    })
+
+    beforeEach(() => userSessionStore.set({ initials: 'AQ' }))
+
+    it('agrees with another person’s identification: same claim, recorded as yours', () => {
+      detectionsStore.set({ 'patch3.jpg': personIdentified('hs') })
+      acceptDetections({ detectionIds: ['patch3.jpg'] })
+      const result = detectionsStore.get()['patch3.jpg']!
+      expect(result).toMatchObject({
+        detectedBy: 'user',
+        classificationType: 'taxon',
+        label: 'Hemiptera',
+        humanClassifierId: 'aq',
+        agreedWith: 'hs-row-1',
+      })
+      expect(result.identificationId).toBeUndefined()
+      expect(result.identifiedAt).toBeGreaterThan(1000)
+    })
+
+    it('leaves your own identification as it is', () => {
+      const own = personIdentified('aq')
+      detectionsStore.set({ 'patch3.jpg': own })
+      acceptDetections({ detectionIds: ['patch3.jpg'] })
+      expect(detectionsStore.get()['patch3.jpg']).toBe(own)
+    })
   })
 })

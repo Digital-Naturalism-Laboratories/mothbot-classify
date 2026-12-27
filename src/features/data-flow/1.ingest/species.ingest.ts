@@ -3,6 +3,7 @@ import { invalidateSpeciesIndexForListId } from '~/features/data-flow/2.identify
 import type { IndexedFile as FolderIndexedFile } from './files.state'
 import type { SpeciesCsvWorkerRequest, SpeciesCsvWorkerResponse } from '~/workers/species-csv.types'
 import { isSpeciesListIndexedPath } from './species-indexed-paths'
+import { leaveOutExportedCsvs } from './exported-csv'
 import {
   applyGbifInfoToList,
   getCachedGbifInfo,
@@ -31,24 +32,23 @@ function getWorker(): Worker {
 /**
  * Parses every species-list CSV in `files`. `.gbif.json` sidecars in `files`
  * (saved by Mothbot Process) supply each GBIF download's DOI and description.
+ * Exported observations (e.g. Classify's Darwin Core CSVs) are left out. Returns how
+ * many CSVs were taken as possible lists.
  */
-export async function ingestSpeciesListsFromFiles(params: { files: IndexedFile[] }) {
+export async function ingestSpeciesListsFromFiles(params: { files: IndexedFile[] }): Promise<number> {
   const { files } = params
-  if (!files?.length) return
+  if (!files?.length) return 0
   const sidecars = indexGbifSidecars(files)
 
   const lists: Record<string, SpeciesList> = { ...(speciesListsStore.get() || {}) }
-  const speciesFiles: IndexedFile[] = []
 
   speciesListsLoadingStore.set(true)
 
-  for (const f of files) {
-    if (isSpeciesListIndexedPath(f?.path ?? '')) speciesFiles.push(f)
-  }
+  const speciesFiles = await leaveOutExportedCsvs(files.filter((f) => isSpeciesListIndexedPath(f?.path ?? '')))
 
   if (speciesFiles.length === 0) {
     speciesListsLoadingStore.set(false)
-    return
+    return 0
   }
 
   const worker = getWorker()
@@ -103,6 +103,7 @@ export async function ingestSpeciesListsFromFiles(params: { files: IndexedFile[]
   // Background, offline-safe: fetch DOIs still pending (and retry once back online).
   retryGbifLookupsWhenOnline()
   void resolveSpeciesListsFromGbif()
+  return speciesFiles.length
 }
 
 function processFileInWorker(params: {

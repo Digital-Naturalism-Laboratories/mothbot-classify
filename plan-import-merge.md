@@ -144,3 +144,25 @@ Still not done:
 
 - **Deployment details** now merge field by field (`mergeDeploymentRecord`). A field only they set is taken, and the device name goes to the better source (person > photo metadata > session folders). Before, any difference was a conflict that kept yours, so a device name Matt typed never came back unless you ticked it.
 - **Saving no longer crashes big projects** (see "Saving on big projects" in docs/mothbox-next-package.md). The import flushes the waiting derived files before it reads.
+
+### 2026-12-18: choosing what happens to disagreements
+
+Requested: instead of only tagging disagreements, offer "reject (mine override the import)" and "accept (mine are overwritten)". Built as three choices in the preview: tag (default), keep the ones here, take theirs.
+
+Their identifications always go into the history, so nobody's work is lost and re-importing still adds nothing. The chosen side is made to show with an Agree by the importer, dated after both, only where the usual latest-wins rule would show the other one.
+
+Code: `DisagreementChoice` and `agreeRow` in `mothbox-next/merge-collaborator-records.ts`. Tests: "settling disagreements" in `merge-collaborator-records.test.ts`. Checked in Chrome: "Keep" kept bf's "Eulepidotis folium" shown over Matt's newer "Noctuidae".
+
+### 2026-12-18: clearing "Needs attention" in bulk
+
+**Agree (A)** now works on identifications people made:
+- On another person's identification, it records an Agree (the same claim with `agreed_with`, by you), the same as choosing it from the history.
+- On your own identification, it records nothing.
+- On a machine identification, it is unchanged.
+
+Agree also removes "Needs attention" from the selection.
+
+**Mark checked (K)** appears in the selection bar when any selected detection has "Needs attention". It removes the tag without recording an identification.
+
+Workflow: tick the Needs attention filter, Select All, then A or K. Checked in Chrome after an import with the default (tag) choice.
+- Later the same day (Andrew): any identification by a person (Identify, Non-Target, Agree, a choice from the history, bulk morphospecies) clears "Needs attention", because making an identification means a person checked it. Reset doesn't. The helper is `clearNeedsAttention` in tags-store.ts, called from detections.ts.

@@ -50,8 +50,7 @@ export async function loadWorkspaceSpeciesLists(): Promise<number> {
     return 0
   }
 
-  await ingestSpeciesListsFromFiles({ files: [...speciesFiles, ...gbifSidecars] })
-  return speciesFiles.length
+  return ingestSpeciesListsFromFiles({ files: [...speciesFiles, ...gbifSidecars] })
 }
 
 export async function refreshWorkspaceSpeciesLists() {

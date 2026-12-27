@@ -16,6 +16,15 @@ describe('isSpeciesListIndexedPath', () => {
   })
 })
 
+describe('isSpeciesListIndexedPath — exports', () => {
+  it('leaves out the folders Classify exports to', () => {
+    expect(isSpeciesListIndexedPath('Tucson/_processed/04_exports/night.csv')).toBe(false)
+    expect(isSpeciesListIndexedPath('04_exports/night.csv')).toBe(false)
+    expect(isSpeciesListIndexedPath('AMNH/_processed/night/exports/night.csv')).toBe(false)
+    expect(isSpeciesListIndexedPath('my-exports/list.csv')).toBe(true)
+  })
+})
+
 describe('isInSpeciesNamedFolder', () => {
   it('detects a folder literally named species, case-insensitive', () => {
     expect(isInSpeciesNamedFolder('Species/my-list.csv')).toBe(true)

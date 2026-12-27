@@ -1,5 +1,6 @@
 import { nonTargetSelectionPath, nonTargetTitle } from '~/features/left-panel/non-target-tree'
 import { nonTargetPathOf } from '~/models/non-target'
+import { clusterKeyOf, clusterMemberIds, topClusterIdOf } from '~/models/cluster-membership'
 import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import { useStore } from '@nanostores/react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -22,6 +23,8 @@ import {
   isMorphospeciesDetection,
   separateRegularAndMorphoItems,
   sortGroupsByCount,
+  computeDisplayIds,
+  type PatchClusterMeta,
 } from './grid-utils'
 import { useContainerWidth } from '~/utils/use-container-width'
 import { colorVariantsMap } from '~/utils/colors'
@@ -123,8 +126,8 @@ export function PatchGrid(props: PatchGridProps) {
   )
 
   const { displayIds, patchClusterMeta } = useMemo(
-    () => computeDisplayIds({ orderedIds, detections, leafGroupId, collapsedClusterSet }),
-    [orderedIds, detections, leafGroupId, collapsedClusterSet],
+    () => computeDisplayIds({ orderedIds, detections, collapsedClusterSet }),
+    [orderedIds, detections, collapsedClusterSet],
   )
 
   const containerWidth = useContainerWidth(containerRef)
@@ -312,14 +315,9 @@ export function PatchGrid(props: PatchGridProps) {
       for (const rangeId of rangeIds) {
         const rangeMeta = patchClusterMeta?.get(rangeId)
         if (rangeMeta?.isCollapsed) {
-          const det = allDetections[rangeId]
-          const topClusterId = typeof det?.clusterId === 'number' ? Math.trunc(det.clusterId) : undefined
-          if (topClusterId !== undefined) {
-            for (const d of Object.values(allDetections)) {
-              if (d?.leafGroupId === leafGroupId && typeof d?.clusterId === 'number' && Math.trunc(d.clusterId) === topClusterId && d.id) {
-                base.add(d.id)
-              }
-            }
+          const memberIds = clusterMemberIds({ detection: allDetections[rangeId], detections: allDetections })
+          if (memberIds.length) {
+            for (const id of memberIds) base.add(id)
             continue
           }
         }
@@ -336,15 +334,10 @@ export function PatchGrid(props: PatchGridProps) {
     const meta = patchClusterMeta?.get(patchId)
     if (meta?.isCollapsed) {
       const allDetections = detectionsStore.get() || {}
-      const det = allDetections[patchId]
-      const topClusterId = typeof det?.clusterId === 'number' ? Math.trunc(det.clusterId) : undefined
-      if (topClusterId !== undefined) {
-        const clusterIds = Object.values(allDetections)
-          .filter((d) => d?.leafGroupId === leafGroupId && typeof d?.clusterId === 'number' && Math.trunc(d.clusterId) === topClusterId)
-          .map((d) => d?.id)
-          .filter((id): id is string => typeof id === 'string')
+      const memberIds = clusterMemberIds({ detection: allDetections[patchId], detections: allDetections })
+      if (memberIds.length) {
         const base = e.metaKey || e.ctrlKey ? new Set(selected ?? new Set<string>()) : new Set<string>()
-        for (const id of clusterIds) base.add(id)
+        for (const id of memberIds) base.add(id)
         setSelection({ leafGroupId, patchIds: Array.from(base) })
         setAnchorIndex(index)
         setFocusIndex(index)
@@ -822,6 +815,8 @@ type PatchSortKey = {
   clusterId: number | undefined
   /** Top-level cluster (3.1 and 3.2 both belong to 3), or undefined when unclustered. */
   topCluster: number | undefined
+  /** Which cluster that is: its number starts again in every night and detection run. */
+  clusterKey: string | undefined
   /** What the item sorts by, larger first: its width, or its sharpness when sorting by blurriness. */
   sortValue: number
   /** The sort value of the item's cluster representative, else its own. */
@@ -868,7 +863,8 @@ export function orderPatchIds(params: {
     const det = detections?.[p.id]
     const rawCluster = typeof (det as any)?.clusterId === 'number' ? ((det as any).clusterId as number) : undefined
     const clusterId = rawCluster
-    const topCluster = typeof rawCluster === 'number' && rawCluster >= 0 ? Math.trunc(rawCluster) : undefined
+    const topCluster = topClusterIdOf(det)
+    const clusterKey = clusterKeyOf(det)
     // Width (not area) so patches of a similar shape sit together. Blurriness sorts
     // "larger first" too, i.e. blurriest first; unscored patches sort last.
     const sortValue = sortByBlur
@@ -876,21 +872,21 @@ export function orderPatchIds(params: {
         ? p.blurScore
         : -Infinity
       : computeDetectionWidth({ detection: det })
-    return { id: p.id, name: p.name, clusterId, topCluster, sortValue, groupSize: sortValue }
+    return { id: p.id, name: p.name, clusterId, topCluster, clusterKey, sortValue, groupSize: sortValue }
   })
 
   // A cluster's representative size is its largest member, so the whole cluster
   // sorts where that representative would sit among the ungrouped patches.
   if (groupByClusters) {
-    const representative = new Map<number, number>()
+    const representative = new Map<string, number>()
     for (const item of items) {
-      if (item.topCluster === undefined) continue
-      const current = representative.get(item.topCluster) ?? -Infinity
-      if (item.sortValue > current) representative.set(item.topCluster, item.sortValue)
+      if (item.clusterKey === undefined) continue
+      const current = representative.get(item.clusterKey) ?? -Infinity
+      if (item.sortValue > current) representative.set(item.clusterKey, item.sortValue)
     }
     for (const item of items) {
-      if (item.topCluster === undefined) continue
-      item.groupSize = representative.get(item.topCluster) ?? item.sortValue
+      if (item.clusterKey === undefined) continue
+      item.groupSize = representative.get(item.clusterKey) ?? item.sortValue
     }
   }
 
@@ -907,7 +903,7 @@ export function orderPatchIds(params: {
     }
 
     if (groupByClusters) {
-      const sameCluster = a.topCluster !== undefined && a.topCluster === b.topCluster
+      const sameCluster = a.clusterKey !== undefined && a.clusterKey === b.clusterKey
       if (!sameCluster) {
         // Order the groups. Unclustered patches count as groups of one, so they
         // interleave with clusters by size rather than being exiled to the end.
@@ -919,6 +915,8 @@ export function orderPatchIds(params: {
           if (b.topCluster === undefined) return -1
           return a.topCluster - b.topCluster
         }
+        // Same number, but another night's cluster: keep the two apart.
+        if (a.clusterKey !== undefined && b.clusterKey !== undefined) return a.clusterKey < b.clusterKey ? -1 : 1
       } else if (a.clusterId !== b.clusterId) {
         // Same cluster, different sub-cluster — keep sub-clusters in order.
         return (a.clusterId as number) - (b.clusterId as number)
@@ -1002,8 +1000,6 @@ function GroupHeader(props: {
     </div>
   )
 }
-
-type PatchClusterMeta = { size: number; isCollapsed: boolean }
 
 type RowGridProps = {
   itemIds: string[]
@@ -1091,58 +1087,4 @@ function getVisualIndexFromEvent(e: React.MouseEvent) {
   if (indexAttr == null) return null
   const index = Number(indexAttr)
   return Number.isNaN(index) ? null : index
-}
-
-function computeDisplayIds(params: {
-  orderedIds: string[]
-  detections: Record<string, DetectionEntity>
-  leafGroupId: string
-  collapsedClusterSet?: Set<number>
-}): { displayIds: string[]; patchClusterMeta: Map<string, PatchClusterMeta> | null } {
-  const { orderedIds, detections, leafGroupId, collapsedClusterSet } = params
-
-  const hasCollapsed = (collapsedClusterSet?.size ?? 0) > 0
-
-  if (!hasCollapsed) {
-    return { displayIds: orderedIds, patchClusterMeta: null }
-  }
-
-  // Count patches per top-level cluster across ALL detections for this leaf group (not just filtered view)
-  const clusterSizes = new Map<number, number>()
-  for (const det of Object.values(detections)) {
-    if ((det as any)?.leafGroupId !== leafGroupId) continue
-    const clusterId = typeof (det as any)?.clusterId === 'number' ? (det as any).clusterId as number : undefined
-    if (clusterId != null && clusterId >= 0) {
-      const topId = Math.trunc(clusterId)
-      clusterSizes.set(topId, (clusterSizes.get(topId) ?? 0) + 1)
-    }
-  }
-
-  const meta = new Map<string, PatchClusterMeta>()
-  const seenCollapsed = new Set<number>()
-  const filtered: string[] = []
-
-  for (const id of orderedIds) {
-    const det = detections?.[id]
-    const clusterId = typeof (det as any)?.clusterId === 'number' ? (det as any).clusterId as number : undefined
-    const topId = clusterId != null && clusterId >= 0 ? Math.trunc(clusterId) : undefined
-
-    const isCollapsed = topId !== undefined && (collapsedClusterSet?.has(topId) ?? false)
-
-    if (topId !== undefined) {
-      const size = clusterSizes.get(topId) ?? 1
-      meta.set(id, { size, isCollapsed })
-    }
-
-    if (isCollapsed && topId !== undefined) {
-      if (!seenCollapsed.has(topId)) {
-        seenCollapsed.add(topId)
-        filtered.push(id)
-      }
-    } else {
-      filtered.push(id)
-    }
-  }
-
-  return { displayIds: filtered, patchClusterMeta: meta }
 }

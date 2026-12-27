@@ -1,3 +1,4 @@
+import { clusterKeyOf, topClusterIdOf } from '~/models/cluster-membership'
 import type { TaxonRank } from '~/features/left-panel/taxonomy-prefix'
 import type { DetectionEntity } from '~/stores/entities/detections'
 
@@ -154,4 +155,56 @@ export function addRowBlocks(params: {
   rows.forEach((ids, idx) => {
     out.push({ kind: 'row', key: `${keyPrefix}:${idx}`, itemIds: ids })
   })
+}
+
+export type PatchClusterMeta = { size: number; isCollapsed: boolean }
+
+/** What the grid shows: a collapsed cluster only by its first patch, with the size of the whole cluster. */
+export function computeDisplayIds(params: {
+  orderedIds: string[]
+  detections: Record<string, DetectionEntity>
+  collapsedClusterSet?: Set<number>
+}): { displayIds: string[]; patchClusterMeta: Map<string, PatchClusterMeta> | null } {
+  const { orderedIds, detections, collapsedClusterSet } = params
+
+  const hasCollapsed = (collapsedClusterSet?.size ?? 0) > 0
+
+  if (!hasCollapsed) {
+    return { displayIds: orderedIds, patchClusterMeta: null }
+  }
+
+  // Count patches per top-level cluster across ALL detections of its night and run (not just the filtered view)
+  const clusterSizes = new Map<string, number>()
+  for (const det of Object.values(detections)) {
+    const key = clusterKeyOf(det)
+    if (key !== undefined) clusterSizes.set(key, (clusterSizes.get(key) ?? 0) + 1)
+  }
+
+  const meta = new Map<string, PatchClusterMeta>()
+  const seenCollapsed = new Set<string>()
+  const filtered: string[] = []
+
+  for (const id of orderedIds) {
+    const det = detections?.[id]
+    const topId = topClusterIdOf(det)
+    const key = clusterKeyOf(det)
+
+    const isCollapsed = topId !== undefined && (collapsedClusterSet?.has(topId) ?? false)
+
+    if (key !== undefined) {
+      const size = clusterSizes.get(key) ?? 1
+      meta.set(id, { size, isCollapsed })
+    }
+
+    if (isCollapsed && key !== undefined) {
+      if (!seenCollapsed.has(key)) {
+        seenCollapsed.add(key)
+        filtered.push(id)
+      }
+    } else {
+      filtered.push(id)
+    }
+  }
+
+  return { displayIds: filtered, patchClusterMeta: meta }
 }

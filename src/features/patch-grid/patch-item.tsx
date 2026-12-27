@@ -32,6 +32,7 @@ import { setMorphoCover } from '~/features/data-flow/3.persist/covers'
 import { normalizeMorphoKey } from '~/models/taxonomy/morphospecies'
 import { leafGroupSummariesStore } from '~/stores/entities/night-summaries'
 import { Column, Row } from '~/styles'
+import { clusterKeyOf, clusterMemberIds } from '~/models/cluster-membership'
 import { toast } from 'sonner'
 import { deriveTaxonNameFromDetection } from '~/models/taxonomy/extract'
 import { patchTagsStore } from '~/features/tags/tags-store'
@@ -117,13 +118,10 @@ function PatchItemImpl(props: PatchItemProps) {
   // Non-trivial when there are multiple items OR the single selected item differs from the right-clicked patch
   const canAddToCluster = addToClusterCount > 1 || (hasActiveSelection && !selected?.has(id))
 
-  const topClusterIdOfPatch = typeof clusterId === 'number' && clusterId >= 0 ? Math.trunc(clusterId) : undefined
+  const clusterKeyOfPatch = clusterKeyOf(detection)
   // Items among clusterTargetIds that share the same top-level cluster as the right-clicked patch
-  const sameClusterTargetIds = topClusterIdOfPatch !== undefined
-    ? clusterTargetIds.filter((tid) => {
-        const det = detections?.[tid]
-        return typeof det?.clusterId === 'number' && det.clusterId >= 0 && Math.trunc(det.clusterId) === topClusterIdOfPatch
-      })
+  const sameClusterTargetIds = clusterKeyOfPatch !== undefined
+    ? clusterTargetIds.filter((tid) => clusterKeyOf(detections?.[tid]) === clusterKeyOfPatch)
     : []
   const canSplit = sameClusterTargetIds.length > 1
 
@@ -138,16 +136,12 @@ function PatchItemImpl(props: PatchItemProps) {
   }
 
   function onSplitToNewCluster() {
-    const leafGroupId = patch?.leafGroupId
-    if (!leafGroupId) return
-    splitDetectionsToNewCluster({ detectionIds: sameClusterTargetIds, leafGroupId })
+    splitDetectionsToNewCluster({ detectionIds: sameClusterTargetIds })
     clearPatchSelection()
   }
 
   function onCreateNewCluster() {
-    const leafGroupId = patch?.leafGroupId
-    if (!leafGroupId) return
-    splitDetectionsToNewCluster({ detectionIds: clusterTargetIds, leafGroupId })
+    splitDetectionsToNewCluster({ detectionIds: clusterTargetIds })
     clearPatchSelection()
   }
 
@@ -157,14 +151,7 @@ function PatchItemImpl(props: PatchItemProps) {
     if (typeof clusterId !== 'number') return
     if (!leafGroupId) return
 
-    const all = Object.values(detections || {})
-
-    const topId = Math.trunc(clusterId)
-
-    const ids = all
-      .filter((d) => d?.leafGroupId === leafGroupId && typeof d?.clusterId === 'number' && Math.trunc((d as any)?.clusterId as number) === topId)
-      .map((d) => (d as any)?.id)
-      .filter((x): x is string => typeof x === 'string' && !!x)
+    const ids = clusterMemberIds({ detection, detections: detections || {} })
 
     if (ids.length === 0) return
 
@@ -187,12 +174,7 @@ function PatchItemImpl(props: PatchItemProps) {
     if (typeof clusterId !== 'number') return
     if (!leafGroupId) return
 
-    const all = Object.values(detections || {})
-
-    const ids = all
-      .filter((d) => d?.leafGroupId === leafGroupId && typeof d?.clusterId === 'number' && d?.clusterId === clusterId)
-      .map((d) => (d as any)?.id)
-      .filter((x): x is string => typeof x === 'string' && !!x)
+    const ids = clusterMemberIds({ detection, detections: detections || {}, subCluster: true })
 
     if (ids.length === 0) return
 
